@@ -48,7 +48,9 @@ export async function GET(request:NextRequest){
   const latestTaggedPlan=taggedPlans[0]||null;
   if(!dataThrough) return NextResponse.json({receivedProgram,sectorReported:[],statsConflict,periodStart:null,mineSourceCutoff:null,sourceCoverage:{transportPlanFraction:0,elapsedTransportDays:0,totalPlanDays:0,policy:'Sin corte operacional comparable.'},attention:{alert:0,watch:0,ok:0,noComparison:0},semantics:{transport:'Sin corte',plan:'Sin comparación',drilling:'Sin corte',plant:'Sin corte'},dataThrough:null,transportThrough:null,plantThrough:null,plan:null,planBaseline:{status:'no_current_plan',latestTaggedPlan:latestTaggedPlan?{planCode:latestTaggedPlan.plan_code,periodStart:latestTaggedPlan.period_start,periodEnd:latestTaggedPlan.period_end,status:latestTaggedPlan.status}:null},mines:[],sectors:[],plantContext:null,drillingFreshness:drillingSummary.data||null});
   const matchingPlans=taggedPlans.filter(p=>p.period_start<=dataThrough&&p.period_end>=dataThrough);
-  const activePlan=matchingPlans.length===1?matchingPlans[0]:null;
+  const uniqueTaggedPlan=matchingPlans.length===1?matchingPlans[0]:null;
+  const documentedProgram=uniqueTaggedPlan?await readDocumentedProgram(context,dataThrough):null;
+  const activePlan=uniqueTaggedPlan&&documentedProgram?.state==='approved'&&documentedProgram.code===uniqueTaggedPlan.plan_code&&documentedProgram.start===uniqueTaggedPlan.period_start&&documentedProgram.end===uniqueTaggedPlan.period_end&&typeof documentedProgram.source==='string'&&documentedProgram.source.trim().length>0?uniqueTaggedPlan:null;
 
   const planStart=activePlan?.period_start||`${dataThrough.slice(0,7)}-01`;
   const planEnd=activePlan?.period_end||dataThrough;

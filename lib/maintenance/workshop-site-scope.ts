@@ -18,12 +18,15 @@ export function workshopSiteFromKnownLocation(location?: string | null): Worksho
   return null;
 }
 
-export function workshopSiteFromRoleTitle(title?: string | null): WorkshopSite | null {
-  const text = String(title || '').trim().toLowerCase();
-  if (/\bmina\s+don jaime\b/.test(text)) return 'Don Jaime';
-  if (/\bmina\s+san pedro\b/.test(text)) return 'San Pedro';
-  if (/\bmina\s+peumo\b/.test(text)) return 'Peumo';
-  return null;
+export function workshopSiteFromRoleTitle(title?: string | null): WorkshopSite | 'CONFLICT' | null {
+  const text = String(title || '').trim().toLocaleLowerCase('es-CL').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const sites: WorkshopSite[] = [];
+  if (/\bdon\s+jaime\b/.test(text)) sites.push('Don Jaime');
+  if (/\bsan\s+pedro\b/.test(text)) sites.push('San Pedro');
+  if (/\bpeumo\b/.test(text)) sites.push('Peumo');
+  if (sites.length > 1) return 'CONFLICT';
+  if (sites.length === 0 || !(/\bmina\b/.test(text) || /\b(mecanico|taller)\b/.test(text))) return null;
+  return sites[0];
 }
 
 export type WorkshopAssignee = { role_title?: string | null };
