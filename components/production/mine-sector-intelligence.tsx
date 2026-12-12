@@ -46,11 +46,11 @@ export function MineSectorIntelligence(){
         key:'no-current-plan',
         severity:'critical',
         title:'No existe plan mensual vigente para el corte histórico',
-        evidence:latest?`El último plan marcado active es ${latest.planCode}, válido ${date(latest.periodStart)} → ${date(latest.periodEnd)}; el corte operacional es ${date(data.dataThrough)}.`:'No existe un plan mensual disponible para el corte operacional.',
-        action:data.receivedProgram?.state==='received'?'El programa del mes actual ya está recibido; validar su vigencia sin compararlo con este corte histórico.':'Validar el plan del corte antes de usar comparaciones sectoriales de plan.',
+        evidence:latest?`El último plan marcado active es ${latest.planCode}, válido ${date(latest.periodStart)} → ${date(latest.periodEnd)}; el corte operacional es ${date(data.dataThrough)}. La vigencia por período no acredita aprobación ni respaldo documental.`:'No existe un plan mensual disponible para el corte operacional; tampoco hay aprobación ni respaldo documental verificados.',
+        action:data.receivedProgram?.state==='received'?'El programa del mes actual ya está recibido; validar su aprobación, vigencia y respaldo documental antes de usarlo, sin compararlo con este corte histórico.':'Verificar que el plan del corte esté aprobado y cuente con evidencia documental antes de usar comparaciones sectoriales.',
         owner:'JEFE ING. PLA MINA',
         status:'ACTIONABLE',
-        closeWhen:'Existe un plan cuyo período contiene el corte operacional.',
+        closeWhen:'Existe un plan cuyo período contiene el corte operacional, con aprobación verificada y respaldo documental no vacío.',
       });
     }
     for(const source of [
