@@ -32,8 +32,8 @@ export function MiningPlanningHome({role,access}:{role:MiningPlanningRole;access
   const scope=access.ready&&!access.error&&access.hasCargo&&access.cargoId&&access.userId&&access.organizationId
     ? {cargoId:access.cargoId,userId:access.userId,org:access.organizationId}:null;
   const canReadClosure=Boolean(scope&&access.canView('prod_operaciones'));
-  const dailyKey:ScopedKey|null=scope&&canReadClosure?[DAILY,scope.org,scope.userId]:null;
-  const inboxKey:ScopedKey|null=scope?[INBOX,scope.org,scope.userId]:null;
+  const dailyKey:ScopedKey|null=scope&&canReadClosure?[DAILY,scope.org,JSON.stringify([scope.userId,scope.cargoId])]:null;
+  const inboxKey:ScopedKey|null=scope?[INBOX,scope.org,JSON.stringify([scope.userId,scope.cargoId])]:null;
   const daily=useSWR<DailyClosureData>(dailyKey,([url]:ScopedKey)=>readJson<DailyClosureData>(url),{revalidateOnFocus:false,shouldRetryOnError:false});
   const inbox=useSWR<InboxData>(inboxKey,([url]:ScopedKey)=>readJson<InboxData>(url),{revalidateOnFocus:false,shouldRetryOnError:false});
   const model=canReadClosure&&!daily.error&&daily.data?buildMiningPlanningHome(daily.data,role):null;
