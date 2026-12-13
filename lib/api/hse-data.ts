@@ -187,7 +187,7 @@ type HseEpp = {
   personal_nombre: string;
   epp_elemento: string;
   cantidad: number;
-  fecha_entrega: string;
+  fecha_entrega: string | null;
   estado_anterior: 'nuevo';
   devolucion_requerida: false;
   fecha_devolucion: null;
@@ -400,7 +400,7 @@ export function mapHseEpp(row: HseEppSource): HseEpp {
     personal_nombre: row.cargo_puesto || 'Cargo sin definir',
     epp_elemento: row.elemento_epp || 'Elemento EPP',
     cantidad: toNumber(row.cantidad_elemento || row.cantidad),
-    fecha_entrega: resolveDateString(row.updated_at, row.created_at),
+    fecha_entrega: resolveNullableDateString(row.updated_at, row.created_at),
     estado_anterior: 'nuevo' as const,
     devolucion_requerida: false,
     fecha_devolucion: null,
