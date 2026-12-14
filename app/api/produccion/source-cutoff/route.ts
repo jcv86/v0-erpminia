@@ -3,6 +3,7 @@ export const dynamic='force-dynamic';
 import {NextRequest,NextResponse} from 'next/server';
 import {getOrganizationContext} from '@/lib/api/organization-context';
 import {MODULE_KEYS,requireModuleAccess} from '@/lib/api/module-access';
+import { chileTodayISO } from '@/lib/production/source-age.mjs';
 import {summarizeStockPeriod} from '@/lib/production/stock-reconciliation.mjs';
 import {readMinasStockSource} from '@/lib/production/minas-stock-source';
 
@@ -88,6 +89,7 @@ export async function GET(request:NextRequest){
   const weekRows=summary.daily.filter(row=>weekStart&&row.date>=weekStart);
   const transportedWeekTons=weekRows.length&&weekRows.every(row=>row.transportedTons!==null)?weekRows.reduce((s,row)=>s+(row.transportedTons??0),0):null;
   const snapshot={
+    asOfChileDate:chileTodayISO(),
     stats:{
       cutoff:statsDoc?.period_end||null,source:statsDoc?.source_file||null,
       periodStart:stats.find(r=>r.record_type==='extraction_actual_peumo')?.period_start||null,
