@@ -25,7 +25,7 @@ test('verified Supabase password login requires exact profile identity before se
   assert.match(auth, /signCustomSession/);
 });
 test('engineering assistant preserves read-only restrictions for projects leadership', () => {
-  assert.match(api, /ENGINEERING_CARGOS\.has\(cargo\.name\)/);
+  assert.match(api, /if \(cargoError \|\| !cargo\?\.name \|\| !ENGINEERING_CARGOS\.has\(normalizeCargo\(cargo\.name\)\)\) return \{/);
   assert.match(api, /getModuleAccessLevel\(context\.userId, context\.role, MODULE_KEYS\.PROD_TOPOGRAFIA\)/);
   assert.match(api, /operationalMutationExecuted: false/);
   assert.doesNotMatch(api, /\.(insert|update|upsert|delete|rpc)\(/);

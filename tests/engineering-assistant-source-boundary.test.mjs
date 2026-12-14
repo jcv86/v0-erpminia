@@ -8,7 +8,8 @@ const body = await readFile(new URL('../components/intelligence/specialist-assis
 
 test('Engineering assistant verifies cargo and Topography permission on server before sources', () => {
   assert.match(api, /getOrganizationContext\(request\)/);
-  assert.match(api, /JEFE ING\. PLA MINA/);
+  assert.match(api, /jefe ing\. pla mina/);
+  assert.match(api, /asistente ingenieria y planificacion minas/);
   assert.match(api, /\.eq\('organization_id', context\.organizationId\)/);
   assert.match(api, /getModuleAccessLevel\(context\.userId, context\.role, MODULE_KEYS\.PROD_TOPOGRAFIA\)/);
   assert.match(api, /access !== 'ED' && access !== 'LEC'/);
@@ -41,6 +42,7 @@ test('Engineering assistant is available at Home and Topography only; user cooki
   assert.match(widget, /useAuth\(\)/);
   assert.match(widget, /pathname === '\/dashboard'/);
   assert.match(widget, /pathname\.startsWith\('\/dashboard\/produccion\/topografia'\)/);
+  assert.match(widget, /isPlanningAssistant/);
   assert.match(widget, /\/api\/intelligence\/engineering-assistant/);
   assert.match(widget, /endpoint=\{specialist\.endpoint\}/);
   assert.match(body, /stateless \? <span/);

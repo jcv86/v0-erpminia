@@ -31,8 +31,19 @@ test('Laudus payment status stays source-wide and separate from deterministic MO
   assert.match(component, /no como enlace automático a una OC MOTIL/);
 });
 
-test('purchases workflow surfaces the evidence chain before progressive operations', () => {
+test('purchases workflow preserves the current work priorities and exposes evidence next', () => {
   assert.match(page, /ProcurementEvidenceChain/);
-  assert.match(page, /<ProcurementEvidenceChain \/>/);
+  assert.match(page, /<OpenSupplyNeeds \/><ProgressiveProcurementWorkflow \/><ProcurementEvidenceChain \/><AwardEvidencePanel \/><AwardOutcomeLearning \/>/);
   assert.match(component, /OC → recepción → factura → pago/);
+});
+
+test('unconfirmed source coverage and missing counts never become a reported zero', () => {
+  assert.doesNotMatch(route, /result\.count \?\? 0/);
+  assert.match(route, /typeof result\.count !== 'number'/);
+  assert.match(route, /Number\.isSafeInteger\(result\.count\)/);
+  assert.match(route, /status: 503/);
+  assert.match(component, /typeof value === 'number' && Number\.isSafeInteger\(value\)/);
+  assert.match(component, /error \|\| \(!isLoading && !data\)/);
+  assert.doesNotMatch(component, /Number\(data\?\.[^;]+ \|\| 0\)/);
+  assert.match(route, /'Cache-Control': 'private, no-store'/);
 });

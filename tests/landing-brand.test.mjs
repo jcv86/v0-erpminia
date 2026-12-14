@@ -5,6 +5,7 @@ import fs from 'node:fs';
 const page = fs.readFileSync('app/page-home.tsx', 'utf8');
 const css = fs.readFileSync('app/landing.css', 'utf8');
 const layout = fs.readFileSync('app/layout.tsx', 'utf8');
+const fonts = fs.readFileSync('app/fonts/motil-fonts.css', 'utf8');
 const stone = fs.readFileSync('app/landing-stone.tsx', 'utf8');
 const dict = fs.readFileSync('lib/i18n/dictionaries.ts', 'utf8');
 
@@ -41,8 +42,10 @@ test('landing keeps the sharp geometric button language', () => {
 });
 
 test('landing typography pairs Manrope headers with Montserrat body', () => {
-  assert.match(layout, /Manrope/);
-  assert.match(layout, /--font-manrope/);
+  assert.match(layout, /import '\.\/fonts\/motil-fonts\.css'/);
+  assert.match(layout, /className="motil-local-fonts scroll-smooth"/);
+  assert.match(fonts, /--font-manrope:\s*'Manrope Variable'/);
+  assert.match(fonts, /--font-montserrat:\s*'Montserrat Variable'/);
   assert.match(css, /var\(--font-manrope\)[\s\S]*?font-weight: 300/);
   assert.match(css, /font-family: var\(--font-montserrat\)/);
 });

@@ -59,10 +59,10 @@ export default function RrhhPage() {
   const withoutProfile = people.filter((person) => !person.profile_id).length;
   const openCases = people.reduce((sum, person) => sum + person.evidence.openCaseCount, 0);
   const countsUnavailable = loading || Boolean(error);
+  const displayCount = (value: number) => countsUnavailable ? '—' : value;
 
   return (
     <div className="space-y-5">
-      <div className="flex justify-end"><Link href="/dashboard/rrhh/calendario" className="inline-flex items-center rounded-md border border-border px-3 py-1.5 text-sm font-medium text-foreground hover:bg-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2">Calendario del área →</Link></div>
       <PageHeader>
         <PageHeaderContent>
           <PageHeaderEyebrow>RRHH</PageHeaderEyebrow>
@@ -73,19 +73,12 @@ export default function RrhhPage() {
         </PageHeaderContent>
       </PageHeader>
 
-      <div className="grid gap-px overflow-hidden rounded-lg border bg-border sm:grid-cols-4">
-        {[
-          ['Personas', people.length],
-          ['Activas', active],
-          ['Sin acceso vinculado', withoutProfile],
-          ['Casos abiertos', openCases],
-        ].map(([label, value]) => (
-          <div key={label} className="bg-card px-4 py-3">
-            <p className="text-xs text-muted-foreground">{label}</p>
-            <p className="mt-1 text-xl font-semibold">{countsUnavailable ? '—' : value}</p>
-          </div>
-        ))}
-      </div>
+      <section className="rounded-lg border bg-card px-4 py-3" aria-label="Estado de Personas">
+        <div className="flex flex-col gap-2 text-sm text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
+          <p>{countsUnavailable ? 'Resumen no disponible' : `${displayCount(active)} activas · ${displayCount(withoutProfile)} sin acceso vinculado · ${displayCount(openCases)} casos abiertos`}</p>
+          <Link href="/dashboard/rrhh/calendario" className="font-medium text-foreground hover:underline">Calendario</Link>
+        </div>
+      </section>
 
       <div className="relative max-w-xl">
         <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />

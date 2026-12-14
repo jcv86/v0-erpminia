@@ -63,7 +63,7 @@ export function RoleMatrixTab() {
       });
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(payload.error || 'No se pudo crear la solicitud');
-      toast({ title: 'Solicitud creada', description: 'El cambio requiere aprobación del jefe de área y luego de Gerencia.' });
+      toast({ title: 'Solicitud creada', description: 'El cambio queda pendiente de la aprobación establecida para el cargo.' });
     } catch (cause) {
       toast({ title: 'Error', description: cause instanceof Error ? cause.message : 'No se pudo crear la solicitud', variant: 'destructive' });
     } finally {
@@ -91,7 +91,7 @@ export function RoleMatrixTab() {
       <div className="flex flex-col gap-3 border-b border-border px-4 py-4 md:flex-row md:items-center md:justify-between">
         <div>
           <h3 className="text-lg font-semibold">Matriz de roles por cargo</h3>
-          <p className="mt-1 text-xs text-muted-foreground">Todo cambio genera una solicitud. Se aplica únicamente después de dos validaciones distintas: Jefe de Área → Gerencia.</p>
+          <p className="mt-1 text-xs text-muted-foreground">Todo cambio genera una solicitud. Se aplica únicamente cuando se completa su política de aprobación vigente.</p>
         </div>
         <Button asChild variant="outline" size="sm"><Link href="/dashboard/admin/roles/aprobaciones"><ShieldCheck className="mr-2 h-4 w-4" />Ver aprobaciones</Link></Button>
       </div>

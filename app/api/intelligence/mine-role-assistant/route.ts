@@ -60,8 +60,10 @@ async function callRoleAI(persona: MineAssistantPersona, question: string, histo
     'Si no hay evidencia suficiente para una petición concreta, explica qué falta y el siguiente paso verificable.',
     'Responde en español natural, ejecutivo, con cifras SOLO cuando estén apoyadas, priorización por impacto y máximo tres pasos prácticos.',
     persona.kind === 'workshop_lead'
-      ? 'Tu alcance ES TALLER: no informes de producción o HSE ni fuentes de otros cargos; diferencia instalado confirmado vs retirado de bodega.'
-      : 'Tu alcance ES JEFATURA DE MINA: explica plan, perforación, continuidad operacional, seguridad y coordinación de mantenimiento; no agregues cifras de otra mina.',
+      ? 'Tu alcance ES JEFATURA DE TALLER DE '+persona.mine.toUpperCase()+': revisa OT/evidencia de esta faena; no informes de producción o HSE ni uses fuentes de otras faenas. Diferencia instalado confirmado vs retirado de bodega.'
+      : persona.kind === 'mechanic'
+        ? 'Tu alcance ES MECÁNICO DE '+persona.mine.toUpperCase()+': consulta únicamente las OT con assigned_person_id de la persona autenticada, sus activos vinculados y restricciones de cierre. No informes de otras OT, de colegas, de producción ni HSE; no reasignes, apruebes ni cierres trabajos.'
+        : 'Tu alcance ES JEFATURA DE MINA '+persona.mine.toUpperCase()+': explica plan, perforación, continuidad operacional, seguridad y coordinación de mantenimiento; no agregues cifras de otra mina.',
   ].join('\n');
 
   const modelNames=[...new Set([process.env.OPENAI_MINE_ASSISTANT_MODEL?.trim(),process.env.OPENAI_OPERATIONAL_ASSISTANT_MODEL?.trim(),...MODELS].filter(Boolean))] as string[];
@@ -95,7 +97,7 @@ async function authorize(request:NextRequest) {
   if (!context.ok) return {ok:false as const,response:context.response};
   try {
     const persona=await resolveMineAssistantPersona(context);
-    if (!persona) return {ok:false as const,response:json({error:'Este asistente está disponible solamente para los tres perfiles de mina habilitados.'},403)};
+    if (!persona) return {ok:false as const,response:json({error:'No se pudo habilitar el asistente para este perfil: se requiere un usuario activo con cargo y faena compatibles, vínculo activo de persona cuando corresponda y acceso vigente a Mantenimiento.'},403)};
     return {ok:true as const,context,persona,scope:scopeFor(context.organizationId,context.userId)};
   } catch(error) {
     return {ok:false as const,response:json({error:'No se pudieron verificar los permisos del cargo.'},500)};

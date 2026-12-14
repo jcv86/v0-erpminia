@@ -7,9 +7,11 @@ import { StatePanel } from '@/components/ui/state-panel';
 type MineRow = {
   key: string;
   mineName: string;
-  actualTons: number;
-  plannedTons: number;
-  expectedTonsToCutoff: number;
+  actualTons: number | null;
+  plannedTons: number | null;
+  sourceUnit?: string | null;
+  projection?: { amount:number;unit:string;elapsedDays:number;totalDays:number } | null;
+  expectedTonsToCutoff: number | null;
   observedVsExpectedPct: number | null;
 };
 
@@ -28,6 +30,7 @@ type ForecastRow = {
   mineName: string;
   actualTons: number;
   plannedTons: number;
+  unit:string;
   projectedTons: number | null;
   projectedVsPlanPct: number | null;
   gapToPlan: number | null;
@@ -58,20 +61,13 @@ export function ProductionForecastPanel() {
   const healthData = health.data;
   const prodHealth = healthData.domains.find((domain) => domain.key === 'production');
   const confidence = prodHealth?.status || 'unknown';
-  const canProject = confidence === 'healthy' && productionData.sourceCoverage.elapsedTransportDays >= 3;
+  const canProject = confidence === 'healthy' && productionData.mines.some(mine=>mine.projection!=null);
 
-  const rows: ForecastRow[] = productionData.mines
-    .filter((mine) => mine.plannedTons > 0)
-    .map((mine) => {
-      if (!canProject || productionData.sourceCoverage.elapsedTransportDays <= 0) {
-        return { key: mine.key, mineName: mine.mineName, actualTons: mine.actualTons, plannedTons: mine.plannedTons, projectedTons: null, projectedVsPlanPct: null, gapToPlan: null };
-      }
-      const dailyRate = mine.actualTons / productionData.sourceCoverage.elapsedTransportDays;
-      const projectedTons = dailyRate * productionData.sourceCoverage.totalPlanDays;
-      const projectedVsPlanPct = mine.plannedTons > 0 ? (projectedTons / mine.plannedTons) * 100 : null;
-      const gapToPlan = projectedTons - mine.plannedTons;
-      return { key: mine.key, mineName: mine.mineName, actualTons: mine.actualTons, plannedTons: mine.plannedTons, projectedTons, projectedVsPlanPct, gapToPlan };
-    });
+  const rows: ForecastRow[] = productionData.mines.flatMap(mine=>{
+    if(!canProject||!mine.projection||mine.actualTons===null||mine.plannedTons===null||mine.plannedTons<=0)return [];
+    const projectedTons=mine.projection.amount;
+    return [{key:mine.key,mineName:mine.mineName,actualTons:mine.actualTons,plannedTons:mine.plannedTons,unit:mine.projection.unit,projectedTons,projectedVsPlanPct:projectedTons/mine.plannedTons*100,gapToPlan:projectedTons-mine.plannedTons}];
+  });
 
   return (
     <section className="overflow-hidden rounded-lg border bg-card">
@@ -79,7 +75,7 @@ export function ProductionForecastPanel() {
         <div>
           <p className="text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">Forecast operacional V1</p>
           <h2 className="mt-1 text-lg font-medium">Proyección de cierre de mes</h2>
-          <p className="mt-1 max-w-3xl text-sm text-muted-foreground">Extrapolación lineal del ritmo observado. No usa ML ni supone causalidad; se habilita sólo con fuente de Producción saludable.</p>
+          <p className="mt-1 max-w-3xl text-sm text-muted-foreground">Escenario de ritmo de extracción de la misma fuente y unidad; no implica causalidad ni compromiso de ejecución.</p>
         </div>
         <div className="flex items-center gap-2 text-sm">
           {canProject ? <CheckCircle2 className="h-4 w-4" /> : <AlertTriangle className="h-4 w-4" />}
@@ -114,11 +110,11 @@ export function ProductionForecastPanel() {
               {rows.map((row) => (
                 <tr key={row.key}>
                   <td className="px-4 py-3 font-medium">{row.mineName}</td>
-                  <td className="px-4 py-3 text-right">{n(row.actualTons, 1)} t</td>
-                  <td className="px-4 py-3 text-right">{row.projectedTons === null ? '—' : `${n(row.projectedTons, 1)} t`}</td>
-                  <td className="px-4 py-3 text-right">{n(row.plannedTons, 1)} t</td>
+                  <td className="px-4 py-3 text-right">{n(row.actualTons, 1)} {row.unit}</td>
+                  <td className="px-4 py-3 text-right">{row.projectedTons === null ? '—' : `${n(row.projectedTons, 1)} ${row.unit}`}</td>
+                  <td className="px-4 py-3 text-right">{n(row.plannedTons, 1)} {row.unit}</td>
                   <td className="px-4 py-3 text-right">{pct(row.projectedVsPlanPct)}</td>
-                  <td className="px-4 py-3 text-right">{row.gapToPlan === null ? '—' : `${row.gapToPlan >= 0 ? '+' : ''}${n(row.gapToPlan, 1)} t`}</td>
+                  <td className="px-4 py-3 text-right">{row.gapToPlan === null ? '—' : `${row.gapToPlan >= 0 ? '+' : ''}${n(row.gapToPlan, 1)} ${row.unit}`}</td>
                 </tr>
               ))}
             </tbody>
@@ -128,7 +124,7 @@ export function ProductionForecastPanel() {
 
       <div className="flex gap-2 border-t px-4 py-3 text-xs text-muted-foreground">
         <TrendingUp className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-        <p>Regla: ritmo promedio observado = toneladas acumuladas / días cubiertos por TM; proyección = ritmo promedio × días del plan. Se suspende si Data Health no está en estado saludable.</p>
+        <p>Regla: reutiliza el escenario calendario de extracción de la misma fuente y unidad. No es un programa aprobado ni predice causas. Se suspende si Data Health no está en estado saludable.</p>
       </div>
     </section>
   );

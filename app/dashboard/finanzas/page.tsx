@@ -8,17 +8,17 @@ import { PurchaseOrderEvidence } from '@/components/finance/purchase-order-evide
 import { AssetCandidateReviewSignal } from '@/components/finance/asset-candidate-review-signal';
 
 const primarySections = [
-  ['/dashboard/finanzas/compras', 'Compras', 'Órdenes, recepciones, facturas y pagos'],
-  ['/dashboard/finanzas/conciliacion', 'Conciliación', 'Diferencias y revisión de evidencia'],
-  ['/dashboard/finanzas/fuentes/maestro', 'Maestro de costos y producción', 'Indicadores y respaldo del informe de Daniel'],
-  ['/dashboard/finanzas/pagos', 'Pagos', 'Vencimientos, pagos y conciliación'],
-  ['/dashboard/finanzas/proveedores', 'Proveedores', 'Saldos pendientes por proveedor'],
-  ['/dashboard/finanzas/activos', 'Activos', 'Valor, seguro y mantenimiento'],
-  ['/dashboard/finanzas/centros', 'Centros de costos', 'Atribución y actividad'],
-  ['/dashboard/finanzas/trazabilidad', 'Trazabilidad', 'Respaldo de cifras y movimientos'],
+  ['/dashboard/finanzas/conciliacion', 'Conciliación', 'Resolver diferencias antes del cierre'],
+  ['/dashboard/finanzas/pagos', 'Pagos', 'Revisar vencimientos y decisiones de pago'],
+  ['/dashboard/finanzas/compras', 'Compras', 'Seguir órdenes, recepciones y facturas'],
 ] as const;
 
 const secondarySections = [
+  ['/dashboard/finanzas/proveedores', 'Proveedores'],
+  ['/dashboard/finanzas/activos', 'Activos'],
+  ['/dashboard/finanzas/centros', 'Centros de costos'],
+  ['/dashboard/finanzas/fuentes/maestro', 'Costos y producción'],
+  ['/dashboard/finanzas/trazabilidad', 'Trazabilidad'],
   ['/dashboard/finanzas/reportes', 'Reportes'],
   ['/dashboard/finanzas/fuentes', 'Información y respaldo'],
   ['/dashboard/finanzas/documentos', 'Documentos'],
@@ -43,35 +43,59 @@ export default function FinancePage() {
       <LaudusFinanceReconciliationQueue />
       <SharedProjectPortfolio />
 
-      <section aria-labelledby="finance-readiness-title" className="rounded-lg border bg-card p-4 sm:p-5">
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
-          <div>
-            <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">Control de cierre</p>
-            <h2 id="finance-readiness-title" className="mt-1 text-base font-semibold">Estado de la evidencia financiera</h2>
-            <p className="mt-1 max-w-2xl text-sm leading-6 text-muted-foreground">
-              Cada cifra debe conservar fuente, fecha de corte y estado de revisión. Un dato provisional no equivale a un cierre aprobado.
-            </p>
-          </div>
-          <Link href="/dashboard/finanzas/conciliacion" className="text-sm font-medium text-primary underline-offset-4 hover:underline">Abrir cola de conciliación</Link>
-        </div>
-        <div className="mt-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-          {[
-            ['Confirmado', 'Fuente y cálculo coinciden.', 'border-emerald-500/30 bg-emerald-500/5'],
-            ['Revisar', 'Existe una diferencia concreta.', 'border-amber-500/30 bg-amber-500/5'],
-            ['Bloqueado', 'Falta fuente, permiso o evidencia.', 'border-red-500/30 bg-red-500/5'],
-            ['Provisional', 'Dato usable con validación pendiente.', 'border-sky-500/30 bg-sky-500/5'],
-          ].map(([label, description, tone]) => (
-            <div key={label} className={`rounded-md border p-3 ${tone}`}>
-              <p className="text-sm font-semibold">{label}</p>
-              <p className="mt-1 text-xs leading-5 text-muted-foreground">{description}</p>
+      <details className="rounded-lg border bg-card">
+        <summary className="cursor-pointer px-4 py-4 text-sm font-medium">
+          Criterio de cierre
+          <span className="mt-1 block text-xs font-normal text-muted-foreground">Ver cómo MOTIL distingue confirmado, revisar, bloqueado y provisional.</span>
+        </summary>
+        <div className="border-t p-4">
+          <section aria-labelledby="finance-readiness-title" className="rounded-lg border bg-card p-4 sm:p-5">
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+              <div>
+                <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">Control de cierre</p>
+                <h2 id="finance-readiness-title" className="mt-1 text-base font-semibold">Estado de la evidencia financiera</h2>
+                <p className="mt-1 max-w-2xl text-sm leading-6 text-muted-foreground">
+                  Cada cifra debe conservar fuente, fecha de corte y estado de revisión. Un dato provisional no equivale a un cierre aprobado.
+                </p>
+              </div>
+              <Link href="/dashboard/finanzas/conciliacion" className="text-sm font-medium text-primary underline-offset-4 hover:underline">Abrir cola de conciliación</Link>
             </div>
-          ))}
+            <div className="mt-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+              {[
+                ['Confirmado', 'Fuente y cálculo coinciden.', 'border-emerald-500/30 bg-emerald-500/5'],
+                ['Revisar', 'Existe una diferencia concreta.', 'border-amber-500/30 bg-amber-500/5'],
+                ['Bloqueado', 'Falta fuente, permiso o evidencia.', 'border-red-500/30 bg-red-500/5'],
+                ['Provisional', 'Dato usable con validación pendiente.', 'border-sky-500/30 bg-sky-500/5'],
+              ].map(([label, description, tone]) => (
+                <div key={label} className={`rounded-md border p-3 ${tone}`}>
+                  <p className="text-sm font-semibold">{label}</p>
+                  <p className="mt-1 text-xs leading-5 text-muted-foreground">{description}</p>
+                </div>
+              ))}
+            </div>
+          </section>
+
+
         </div>
-      </section>
+      </details>
 
-      <PurchaseOrderEvidence />
-      <LaudusFinanceControlCard />
+      <details className="rounded-lg border bg-card">
+        <summary className="cursor-pointer px-4 py-3 text-sm font-medium">Evidencia y controles avanzados</summary>
+        <div className="space-y-4 border-t p-4">
+          <PurchaseOrderEvidence />
+          <LaudusFinanceControlCard />
 
+
+        </div>
+      </details>
+
+      <details className="rounded-lg border bg-card">
+        <summary className="cursor-pointer px-4 py-3 text-sm font-medium">Información de respaldo</summary>
+        <div className="space-y-4 border-t p-4">
+          <LaudusFinanceStatusStrip />
+          <AssetCandidateReviewSignal />
+        </div>
+      </details>
       <section className="space-y-3" aria-label="Secciones de Finanzas">
         <div className="flex items-end justify-between gap-3 border-t pt-5">
           <div>
@@ -81,7 +105,7 @@ export default function FinancePage() {
           <p className="hidden text-xs text-muted-foreground sm:block">Una tarea por sección</p>
         </div>
 
-        <div className="grid gap-px overflow-hidden rounded-lg border bg-border sm:grid-cols-2 xl:grid-cols-5">
+        <div className="grid gap-px overflow-hidden rounded-lg border bg-border sm:grid-cols-3">
           {primarySections.map(([href, label, description]) => (
             <Link key={href} href={href} className="group bg-card px-4 py-4 transition-colors hover:bg-primary/5">
               <div className="flex items-center justify-between gap-3">
@@ -116,13 +140,6 @@ export default function FinancePage() {
           </div>
         </details>
       </section>
-      <details className="rounded-lg border bg-card">
-        <summary className="cursor-pointer px-4 py-3 text-sm font-medium">Información de respaldo</summary>
-        <div className="space-y-4 border-t p-4">
-          <LaudusFinanceStatusStrip />
-          <AssetCandidateReviewSignal />
-        </div>
-      </details>
     </div>
   );
 }

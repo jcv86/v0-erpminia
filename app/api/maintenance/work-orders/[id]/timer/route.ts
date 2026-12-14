@@ -72,7 +72,8 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   const { id: workOrderId } = await params;
   const accessLevel = await getModuleAccessLevel(context.userId, context.role, MODULE_KEYS.MANT_OPERACIONES);
   const assignedExecution = await requireAssignedMaintenanceExecution(context, workOrderId);
-  if (accessLevel === 'SR' && !assignedExecution.ok) return assignedExecution.response;
+  const canReadModule = accessLevel === 'ED' || accessLevel === 'LEC';
+  if (!canReadModule && !assignedExecution.ok) return assignedExecution.response;
 
   const { data: workOrder, error } = await context.supabase
     .from('maintenance_work_orders')

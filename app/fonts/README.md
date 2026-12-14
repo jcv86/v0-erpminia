@@ -1,0 +1,5 @@
+# Local MOTIL typography
+
+Original variable normal WOFF2 assets and subset CSS from the pinned public Fontsource commit 5e05ecd594775567f5a3e01556b69fcbb912baa2. The 22 blobs match the previously verified offline font fixture byte-for-byte, and each family retains its OFL-1.1 license. No package/lockfile changes, no external font request, no mock font. `sources.json` records every upstream Git blob and byte count. The root layout loads the local CSS and retains the four original custom-property names, responsive styles and locale. A new regression verifies bytes, license, CSS references, weights and root integration; the landing brand regression checks the same canonical families through actual local CSS rather than the replaced import mechanism.
+
+The dependency snapshot already compiled a synthetic Next 16.2.0 layout using these identical 22 WOFF2 blobs offline. Full application preflight, visual comparison and exact-SHA release gate remain mandatory before publication. No autonomous retry authorization is implied.

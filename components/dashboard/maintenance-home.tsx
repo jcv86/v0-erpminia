@@ -184,10 +184,8 @@ export function MaintenanceHome({ locale, dictionary }: { locale: Locale; dictio
         description: 'One view for what is scheduled, blocked, awaiting approval, and repeating.',
         items: [
           ['Today', summary?.scheduledToday ?? '—', 'Scheduled work orders', '/dashboard/mantenimiento/calendario'],
-          ['This week', summary?.scheduledThisWeek ?? '—', 'Scheduled work orders', '/dashboard/mantenimiento/calendario'],
           ['Blockers', summary?.operationallyBlocked ?? '—', 'Prevent execution', '/dashboard/mantenimiento/eam'],
           ['Approve', summary?.pendingApprovals ?? '—', 'Completed work orders', '/dashboard/mantenimiento/ordenes-trabajo'],
-          ['Learn', summary?.recurringReliabilityAssets ?? '—', 'Audited recurrences', '/dashboard/mantenimiento/confiabilidad'],
         ] as const,
       }
     : {
@@ -195,27 +193,12 @@ export function MaintenanceHome({ locale, dictionary }: { locale: Locale; dictio
         description: 'Una vista para saber qué está programado, bloqueado, pendiente de aprobación y qué se está repitiendo.',
         items: [
           ['Hoy', summary?.scheduledToday ?? '—', 'OT programadas', '/dashboard/mantenimiento/calendario'],
-          ['Esta semana', summary?.scheduledThisWeek ?? '—', 'OT programadas', '/dashboard/mantenimiento/calendario'],
           ['Bloqueos', summary?.operationallyBlocked ?? '—', 'Impiden ejecutar', '/dashboard/mantenimiento/eam'],
           ['Por aprobar', summary?.pendingApprovals ?? '—', 'OT terminadas', '/dashboard/mantenimiento/ordenes-trabajo'],
-          ['Aprender', summary?.recurringReliabilityAssets ?? '—', 'Recurrencias auditadas', '/dashboard/mantenimiento/confiabilidad'],
         ] as const,
       };
 
   return <div className="mx-auto w-full max-w-[1600px] space-y-6">
-    <div className="mb-2 flex flex-wrap justify-end gap-2">
-      {(mode === 'planning' || mode === 'leadership' || mode === 'general') ? (
-        <Link href="/dashboard/mantenimiento/eam" className="inline-flex items-center gap-2 rounded-md border border-border px-3 py-1.5 text-sm font-medium text-foreground hover:bg-muted">
-          <Workflow className="h-4 w-4" /> Flujo EAM
-        </Link>
-      ) : null}
-      {(mode === 'planning' || mode === 'leadership' || mode === 'general') ? (
-        <Link href="/dashboard/mantenimiento/lubricacion" className="inline-flex items-center gap-2 rounded-md border border-border px-3 py-1.5 text-sm font-medium text-foreground hover:bg-muted">
-          <Droplets className="h-4 w-4" /> Aceites y lubricación
-        </Link>
-      ) : null}
-      <Link href="/dashboard/mantenimiento/calendario" className="inline-flex items-center rounded-md border border-border px-3 py-1.5 text-sm font-medium text-foreground hover:bg-muted">Calendario →</Link>
-    </div>
       <PageHeader>
       <PageHeaderContent>
         <PageHeaderEyebrow>{t.eyebrow}{viewer?.cargoName ? ` · ${viewer.cargoName}` : ` · ${t.transversalAccess}`}</PageHeaderEyebrow>
@@ -233,12 +216,24 @@ export function MaintenanceHome({ locale, dictionary }: { locale: Locale; dictio
       </PageHeaderActions>
     </PageHeader>
 
+    {(mode === 'planning' || mode === 'leadership' || mode === 'general') ? <details className="rounded-lg border bg-card">
+      <summary className="cursor-pointer px-4 py-3 text-sm font-medium">
+        Más herramientas
+        <span className="mt-1 block text-xs font-normal text-muted-foreground">Calendario, flujo EAM y lubricación.</span>
+      </summary>
+      <div className="grid gap-px border-t bg-border sm:grid-cols-3">
+        <Link href="/dashboard/mantenimiento/calendario" className="bg-card px-4 py-3 text-sm font-medium hover:bg-muted/30">Calendario <ArrowRight className="ml-2 inline h-3.5 w-3.5 text-muted-foreground" /></Link>
+        <Link href="/dashboard/mantenimiento/eam" className="bg-card px-4 py-3 text-sm font-medium hover:bg-muted/30">Flujo EAM <Workflow className="ml-2 inline h-3.5 w-3.5 text-muted-foreground" /></Link>
+        <Link href="/dashboard/mantenimiento/lubricacion" className="bg-card px-4 py-3 text-sm font-medium hover:bg-muted/30">Aceites y lubricación <Droplets className="ml-2 inline h-3.5 w-3.5 text-muted-foreground" /></Link>
+      </div>
+    </details> : null}
+
     {showArielCockpit ? <section aria-labelledby="ariel-maintenance-cockpit" className="space-y-3">
       <div>
         <h2 id="ariel-maintenance-cockpit" className="text-lg font-semibold">{cockpitCopy.title}</h2>
         <p className="text-sm text-muted-foreground">{cockpitCopy.description}</p>
       </div>
-      <div className="grid gap-px overflow-hidden rounded-lg border bg-border sm:grid-cols-2 xl:grid-cols-5">
+      <div className="grid gap-px overflow-hidden rounded-lg border bg-border sm:grid-cols-3">
         {cockpitCopy.items.map(([label, value, detail, href]) => <Link key={label} href={href} className="bg-card p-4 outline-none transition-colors hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
           <p className="text-xs text-muted-foreground">{label}</p>
           <div className="mt-2 flex items-end justify-between gap-3">
@@ -276,11 +271,17 @@ export function MaintenanceHome({ locale, dictionary }: { locale: Locale; dictio
       </CardContent>
     </Card> : null}
 
-    {showArielCockpit ? <N3OperationalGuardrails locale={locale} /> : null}
-
-    {showArielCockpit ? <ArielOtHoursReview locale={locale} /> : null}
-
-    {showArielCockpit ? <MaintenanceMaterialsAttention locale={locale} /> : null}
+    {showArielCockpit ? <details className="rounded-lg border bg-card">
+      <summary className="cursor-pointer px-4 py-3 text-sm font-medium">
+        Más control operativo
+        <span className="mt-1 block text-xs font-normal text-muted-foreground">Guardrails, revisión de horas y materiales de OT.</span>
+      </summary>
+      <div className="space-y-4 border-t p-4">
+        {showArielCockpit ? <N3OperationalGuardrails locale={locale} /> : null}
+        {showArielCockpit ? <ArielOtHoursReview locale={locale} /> : null}
+        {showArielCockpit ? <MaintenanceMaterialsAttention locale={locale} /> : null}
+      </div>
+    </details> : null}
 
     {showArielCockpit ? <div className="grid gap-4 xl:grid-cols-2">
       <Card className="shadow-none">

@@ -4,6 +4,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getOrganizationContext } from '@/lib/api/organization-context';
 import { getUserModuleAccess } from '@/lib/api/module-access';
 import { loadPersonalMaintenanceTasks } from '@/lib/maintenance/personal-work-order-inbox';
+import { loadGeologyReviewedRoleTasks } from '@/lib/geology/reviewed-role-actions';
 
 type RoleTask = {
   organization_id: string;
@@ -115,6 +116,22 @@ function resolveTaskRoute(task: RoleTask, reviewRoutes: Map<string, ReviewRouteR
 
   if ((kind === 'incident' || kind === 'inspection' || kind === 'risk') && rawId && rest.length === 0 && UUID_PATTERN.test(rawId)) {
     return `/dashboard/sostenibilidad/prevencion-riesgos/acciones/${kind}/${rawId}`;
+  }
+
+  if (kind === 'geology' && rawId === 'source_freshness') {
+    return '/dashboard/produccion/actualizar-fuentes/extraccion';
+  }
+
+  if (kind === 'geology' && rawId === 'current_plan') {
+    return '/dashboard/produccion/inteligencia';
+  }
+
+  if (kind === 'geology' && rawId === 'hole' && rest[0] && UUID_PATTERN.test(rest[0])) {
+    return `/dashboard/produccion/geologia?tab=holes&hole=${encodeURIComponent(rest[0])}`;
+  }
+
+  if (kind === 'geology' && rawId === 'mine_deviation') {
+    return '/dashboard/produccion/inteligencia';
   }
 
   if (kind === 'shipment_review' && rawId && rest.length === 0 && UUID_PATTERN.test(rawId)) {
@@ -311,6 +328,20 @@ export async function GET(request: NextRequest) {
   }
   const hasPrivateFinanceInbox = cargoName?.toUpperCase() === 'JEFE ADM.';
 
+  let geologyReviewedTasks: Awaited<ReturnType<typeof loadGeologyReviewedRoleTasks>> = [];
+  let geologyTaskSourceError = false;
+  try {
+    geologyReviewedTasks = await loadGeologyReviewedRoleTasks({
+      supabase: context.supabase,
+      organizationId: context.organizationId,
+      cargoId: profile.cargo_id,
+      cargoName,
+    });
+  } catch (error) {
+    geologyTaskSourceError = true;
+    console.error('[role-task-inbox] geology reviewed actions unavailable', error);
+  }
+
   if (coverageError) {
     console.warn('[role-task-inbox] coverage lookup failed; continuing with scoped task queries', coverageError);
   }
@@ -342,7 +373,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: 'No se pudo cargar tu bandeja operacional' }, { status: 500 });
   }
 
-  const baseRows = [...(actionableResult.data || []), ...(escalationResult.data || []), ...personalWorkOrderTasks] as unknown as Array<
+  const baseRows = [...(actionableResult.data || []), ...(escalationResult.data || []), ...personalWorkOrderTasks, ...geologyReviewedTasks] as unknown as Array<
     Omit<RoleTask, 'personal_status' | 'snoozed_until' | 'visible_now' | 'actions' | 'module_route' | 'urgency_label' | 'responsibility_label'>
   >;
 
@@ -472,5 +503,6 @@ export async function GET(request: NextRequest) {
     rawTaskCount: rawTasks.length,
     deduplicatedTaskCount: tasks.length,
     coverageAvailable: true,
+    coverageWarnings: geologyTaskSourceError ? ['geology_reviewed_actions_unavailable'] : [],
   });
 }

@@ -8,8 +8,13 @@ import { summarizeEngineeringEvidence, formatEngineeringBriefing } from '@/lib/p
 import { listSernageominObligations } from '@/lib/intelligence/sernageomin-obligations';
 import { getEngineeringMopLibraryStatus, searchEngineeringMopLibrary } from '@/lib/intelligence/engineering-mop-library';
 
-const ENGINEERING_CARGOS = new Set(['JEFE ING. PLA MINA', 'JEFE INGENIERIA Y PROYECTOS']);
+const ENGINEERING_CARGOS = new Set([
+  'jefe ing. pla mina',
+  'jefe ingenieria y proyectos',
+  'asistente ingenieria y planificacion minas',
+]);
 const privateHeaders = { 'Cache-Control': 'private, no-store' };
+const normalizeCargo = (value: unknown) => String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase().replace(/\s+/g, ' ');
 
 // Public legal references shared with the existing Legal cockpit; no Legal API permission is granted.
 function engineeringRegulatoryReference() {
@@ -34,7 +39,7 @@ async function authorizedEngineering(request: NextRequest) {
   };
   const { data: cargo, error: cargoError } = await context.supabase.from('cargos')
     .select('name').eq('id', profile.cargo_id).maybeSingle();
-  if (cargoError || !cargo?.name || !ENGINEERING_CARGOS.has(cargo.name)) return {
+  if (cargoError || !cargo?.name || !ENGINEERING_CARGOS.has(normalizeCargo(cargo.name))) return {
     ok: false as const,
     response: NextResponse.json({ error: 'Asistente reservado al cargo de Ingeniería' }, { status: 403, headers: privateHeaders }),
   };

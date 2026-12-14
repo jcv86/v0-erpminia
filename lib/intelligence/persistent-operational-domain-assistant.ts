@@ -57,6 +57,8 @@ function refsFromPayload(payload: any): CoreSourceRef[] {
       if (ref?.source === 'maestro_daniel' && typeof ref.href === 'string'
         && typeof ref.label === 'string' && isDanielMasterEvidenceHref(ref.href)) {
         linked.push({ source: ref.source, href: ref.href, label: ref.label });
+      } else if (ref?.source === 'motil_movement_book' && ref.href === '/dashboard/bodega/movimientos') {
+        linked.push({ source: 'motil_movement_book', href: '/dashboard/bodega/movimientos', label: 'Ver libro de movimientos' });
       }
     }
   }
@@ -206,7 +208,7 @@ export async function handlePersistentOperationalDomainAssistant(args: HandlerAr
       context,
       domain,
       allowedDomains: args.allowedDomains,
-      standaloneQuestion: domain === 'finance' ? standaloneMessage : undefined,
+      standaloneQuestion: domain === 'finance' || domain === 'inventory' ? standaloneMessage : undefined,
     });
     const payload = await operationalResponse.json().catch(() => null);
 

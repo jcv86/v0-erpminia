@@ -4,9 +4,10 @@ import type { ReactNode } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import useSWR from 'swr';
-import { ChevronRight } from 'lucide-react';
+import { ChevronDown, ChevronRight } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useModuleAccess } from '@/hooks/use-module-access';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 
 type ViewerMode = 'leadership' | 'planning' | 'execution' | 'general';
 type ViewerContext = { mode?: ViewerMode };
@@ -122,6 +123,9 @@ export default function MaintenanceLayout({ children }: { children: ReactNode })
   const visibleSupportItems = supportItems.filter((item) =>
     allowed.support.includes(item.label) &&
     (item.href !== '/dashboard/bodega/materiales-mantenimiento' || (ready && canView('bodega_inventario'))));
+  const visibleSupportPrimary = visibleSupportItems.filter((item) => ['Resumen', 'Mi trabajo', 'Activos'].includes(item.label));
+  const visibleSupportSecondary = visibleSupportItems.filter((item) => !['Resumen', 'Mi trabajo', 'Activos'].includes(item.label));
+  const secondaryActive = visibleSupportSecondary.some((item) => isSupportActive(pathname, item.href)) || pathname.startsWith('/dashboard/legal/hse-controls');
 
   return (
     <div className="space-y-5">
@@ -155,35 +159,46 @@ export default function MaintenanceLayout({ children }: { children: ReactNode })
           {visibleSupportItems.length > 0 ? <>
             <div className="mx-2 my-3 w-px shrink-0 bg-border" aria-hidden="true" />
             <div className="flex shrink-0 items-stretch">
-              <span className="flex items-center px-2 text-[9px] font-semibold uppercase tracking-[0.14em] text-muted-foreground/55">
-                Soporte
-              </span>
+              <span className="flex items-center px-2 text-[9px] font-semibold uppercase tracking-[0.14em] text-muted-foreground/55">Soporte</span>
               <nav className="flex items-stretch" aria-label="Soporte de Mantenimiento">
-                {visibleSupportItems.map((item) => {
+                {visibleSupportPrimary.map((item) => {
                   const active = isSupportActive(pathname, item.href);
-                  return (
-                    <Link
-                      key={item.href}
-                      href={item.href}
-                      aria-current={active ? 'page' : undefined}
-                      className={cn(
-                        'relative inline-flex min-h-12 shrink-0 items-center px-2.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset',
-                        active ? 'text-foreground' : 'text-muted-foreground hover:text-foreground',
-                      )}
-                    >
-                      <span className="whitespace-nowrap">{item.label}</span>
-                      {active ? <span className="absolute inset-x-2.5 bottom-0 h-0.5 bg-primary" aria-hidden="true" /> : null}
-                    </Link>
-                  );
+                  return <Link
+                    key={item.href}
+                    href={item.href}
+                    aria-current={active ? 'page' : undefined}
+                    className={cn(
+                      'relative inline-flex min-h-12 shrink-0 items-center px-2.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset',
+                      active ? 'text-foreground' : 'text-muted-foreground hover:text-foreground',
+                    )}
+                  >
+                    <span className="whitespace-nowrap">{item.label}</span>
+                    {active ? <span className="absolute inset-x-2.5 bottom-0 h-0.5 bg-primary" aria-hidden="true" /> : null}
+                  </Link>;
                 })}
               </nav>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <button
+                    type="button"
+                    aria-label="Más opciones de Mantenimiento"
+                    className={cn(
+                      'inline-flex min-h-12 items-center gap-1 px-3 text-xs font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset',
+                      secondaryActive ? 'text-foreground' : 'text-muted-foreground hover:text-foreground',
+                    )}
+                  >
+                    Más <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
+                  </button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="min-w-52">
+                  {visibleSupportSecondary.map((item) => <DropdownMenuItem key={item.href} asChild>
+                    <Link href={item.href} aria-current={isSupportActive(pathname, item.href) ? 'page' : undefined}>{item.label}</Link>
+                  </DropdownMenuItem>)}
+                  <DropdownMenuItem asChild><Link href="/dashboard/legal/hse-controls">Consultar HSE</Link></DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
             </div>
           </> : null}
-          <nav className="ml-2 flex items-stretch" aria-label="Seguridad documental">
-            <Link href="/dashboard/legal/hse-controls" className="inline-flex min-h-12 items-center px-2.5 text-xs text-muted-foreground hover:text-foreground">
-              Consultar HSE
-            </Link>
-          </nav>
         </div>
       </section>
       {children}

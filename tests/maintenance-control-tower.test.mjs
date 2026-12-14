@@ -53,6 +53,8 @@ test('wallboard rotates six operational views every thirty seconds and refreshes
   assert.match(page, /Indicadores de gestión/);
   assert.match(page, /const rotationMs = 30_000/);
   assert.match(page, /refreshInterval: 60_000/);
+  assert.match(page, /Actualización atrasada/);
+  assert.match(page, /Última lectura/);
   assert.match(api, /rotationSeconds: 30/);
 });
 
@@ -68,10 +70,18 @@ test('wallboard remains operationally read-only while allowing presentation cont
   assert.doesNotMatch(page, /<form/);
 });
 
-test('wallboard preserves missing KPI truth instead of inventing availability', () => {
-  assert.match(api, /availabilityPct: null/);
-  assert.match(api, /Sin base canónica de disponibilidad diaria/);
+test('wallboard publishes availability only from the reported snapshot denominator', () => {
+  assert.match(api, /maintenance_reported_availability_daily_v1/);
+  assert.match(api, /reportedAvailabilityClassified/);
+  assert.match(api, /reportedAvailabilityExpectedKeys/);
+  assert.match(api, /reportedAvailabilityExpected/);
+  assert.match(api, /availabilityMethod: reportedAvailabilityPct == null \? null : 'reported_snapshot_v1'/);
+  assert.match(api, /observaciones esperadas clasificadas/);
+  assert.match(api, /no equivale a disponibilidad horaria/);
+  assert.match(page, /Don Jaime · disponibilidad reportada/);
+  assert.match(page, /Sin % derivado de este snapshot/);
   assert.doesNotMatch(page, /Disponibilidad operacional/);
+  assert.doesNotMatch(page, /site\.operational \/ classified \* 100/);
   assert.match(page, /Sólo cifras calculadas desde órdenes registradas/);
 });
 
@@ -192,11 +202,13 @@ test('preventive slide separates hour and kilometer bases and reports active sch
   assert.match(page, /Plan preventivo vigente/);
 });
 
-test('fleet slide separates known equipment states and unknown status by mine', () => {
-  assert.match(page, /Disponibilidad de equipos por mina/);
-  assert.match(page, /site\.operational \+ site\.stopped/);
+test('fleet slide separates current state from reported availability by mine', () => {
+  assert.match(page, /Control general de flota/);
+  assert.match(page, /Reportes por faena y estado actual de los equipos/);
   assert.match(page, /site\.unknown/);
-  assert.match(page, /Sobre \{classified\} con estado conocido/);
+  assert.match(page, /Sin % derivado de este snapshot/);
+  assert.doesNotMatch(page, /site\.operational \+ site\.stopped/);
+  assert.doesNotMatch(page, /Sobre \{classified\} con estado conocido/);
 });
 
 
@@ -236,11 +248,14 @@ test('wallboard cross-checks declared OT materials against scoped bodega invento
   assert.match(api, /canonical_products_v1/);
   assert.match(api, /bodega_inventory/);
   assert.match(api, /organizationProductSkus/);
+  assert.match(api, /loadStockRows\(productIds/);
+  assert.match(api, /\.in\('id', ids\)/);
+  assert.match(api, /\.in\('sku', skus\)/);
   assert.match(api, /stockChecks/);
   assert.match(api, /Materiales no declarados/);
   assert.match(api, /Stock por confirmar/);
   assert.match(api, /Bloqueada por faltante/);
-  assert.match(page, /Productos de Bodega vinculados/);
+  assert.match(page, /Insumos de OT vinculados a Bodega/);
 });
 
 test('missing OT material declaration is not presented as stock coverage', () => {
@@ -277,8 +292,9 @@ test('wallboard excludes conflicted inventory from usable stock coverage', () =>
   assert.match(api, /getInventoryConflictEvidence/);
   assert.match(api, /trustedBodegaRows/);
   assert.match(api, /conflictedSkus/);
-  assert.match(page, /Productos por revisar/);
-  assert.match(page, /Productos con stock disponible/);
+  assert.match(api, /bodegaMatchesBySku\.get[^\n]+=== 1/);
+  assert.match(page, /Insumos de OT por revisar/);
+  assert.match(page, /Insumos de OT con stock disponible/);
 });
 
 

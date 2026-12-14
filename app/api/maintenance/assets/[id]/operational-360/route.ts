@@ -30,12 +30,19 @@ import {
   selectPurchaseHistoryRows,
 } from '@/lib/maintenance/purchase-history-resolution';
 import { queryAsset360Sources } from '@/lib/maintenance/asset-360-data-sources';
+import { loadEquipmentRecovery } from '@/lib/maintenance/equipment-recovery';
+import { loadAssetInstallationEvidence } from '@/lib/maintenance/asset-installation-evidence';
+import { loadAssetDailyReports } from '@/lib/maintenance/asset-daily-reports';
+import { requireAdmin } from '@/lib/api/guard';
 
 export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const access = await requireModuleAccess(request, MODULE_KEYS.MANT_OPERACIONES);
   if (!access.authorized) return access.response;
   const context = await getOrganizationContext(request);
   if (!context.ok) return context.response;
+  if (access.organizationId !== context.organizationId || access.user?.id !== context.userId) {
+    return NextResponse.json({ error: 'No autorizado' }, { status: 403 });
+  }
   const { id } = await params;
 
   try {
@@ -95,6 +102,14 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       validation_status: asset.validation_status,
     };
 
+    const recoveryPromise = loadEquipmentRecovery(context, id);
+    const installationEvidencePromise = loadAssetInstallationEvidence(context, id);
+    const dailyReportsPromise = loadAssetDailyReports(context, id).then(async reports => {
+      if(!reports.rows.some(row=>row.messageUrl))return reports;
+      const admin=await requireAdmin(request).catch(()=>null);
+      if(admin?.authorized&&admin.organizationId===context.organizationId&&admin.user?.id===context.userId)return reports;
+      return {...reports,rows:reports.rows.map(row=>({...row,messageUrl:null}))};
+    });
     const { ordersResult, closeResult, preventiveResult, runtimeResult, reliabilityResult, runtimeReliabilityResult, snapshotsResult, partsResult, laborResult, eventsResult, statusHistoryResult, planningResult, operationalStateResult, operatingSpineResult, supplyChainResult, procurementOrdersResult, costCenterPurchaseHistoryResult, namePurchaseHistoryResult, economicHistoryResult, drillingHistoryResult, drillEconomicsResult, drillingReviewResult, maintenancePriorityResult, financeReconciliationResult, runtimeCostResult, meterHistoryResult, drillEvidenceResult, drillEconomicsChangeResult, taskCandidatesResult, standardPlanResult, identityHistoryResult, exactCostCenterDetailResult, costCenterMatchResult, sourceErrors } = await queryAsset360Sources(context, id, asset, purchaseSelect);
 
     const closeRows = closeResult.data || [];
@@ -561,6 +576,9 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       generatedAt: new Date().toISOString(),
       asset: resolvedAsset,
       summary,
+      recovery: await recoveryPromise,
+      installationEvidence: await installationEvidencePromise,
+      dailyReports: await dailyReportsPromise,
       workOrders: ordersResult.data || [],
       closeReadiness: closeRows,
       preventives,

@@ -1,12 +1,16 @@
 export const dynamic = 'force-dynamic';
 
 import { NextRequest, NextResponse } from 'next/server';
+import { randomUUID } from 'crypto';
 import { getOrganizationContext } from '@/lib/api/organization-context';
 import { MODULE_KEYS, requireModuleAccess } from '@/lib/api/module-access';
 import { stockSearchPattern } from '@/lib/bodega/stock-search-pattern.mjs';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const QUANTITY = /^(?:0|[1-9][0-9]{0,11})(?:\.[0-9]{1,6})?$/;
+const EVIDENCE_BUCKET = 'motil-stock-count-evidence';
+const MAX_EVIDENCE_BYTES = 4 * 1024 * 1024;
+const EVIDENCE_EXTENSIONS: Record<string, string> = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/heic': 'heic' };
 
 async function contextFor(request: NextRequest) {
   const access = await requireModuleAccess(request, MODULE_KEYS.BODEGA_INVENTARIO);
@@ -56,37 +60,87 @@ export async function GET(request: NextRequest) {
     const countPage = Number(request.nextUrl.searchParams.get('countPage') || 0);
     const countOffset = Number.isFinite(countPage) ? Math.min(100000, Math.max(0, Math.trunc(countPage)) * 50) : 0;
 
-    let catalogQuery = context.supabase.from('bodega_motil_stock_count_catalog_v1')
-      .select('canonical_product_id,product_code,product_name,description,unit_of_measure', { count: 'exact' })
-      .eq('organization_id', context.organizationId).order('product_code', { ascending: true });
-    if (productId) catalogQuery = catalogQuery.eq('canonical_product_id', productId);
-    if (search) {
-      const pattern = stockSearchPattern(search);
-      if (!pattern) return NextResponse.json({ error: 'Busca por código o nombre de producto.' }, { status: 400 });
-      catalogQuery = catalogQuery.or('product_code.ilike.%' + pattern + '%,product_name.ilike.%' + pattern + '%,description.ilike.%' + pattern + '%');
+    const laudusOnly = request.nextUrl.searchParams.get('laudusOnly') === 'true';
+    const catalogSelect = 'canonical_product_id,product_code,product_name,description,unit_of_measure';
+    const sourceSelect = 'canonical_product_id,sku,description,unit_of_measure,laudus_stock,source_date_to,laudus_synced_at,inventory_eligibility,product_reconciliation_status';
+    const sourcePattern = search ? stockSearchPattern(search) : '';
+    if (search && !sourcePattern) return NextResponse.json({ error: 'Busca por código o nombre de producto.' }, { status: 400 });
+    let products: any[] = [];
+    let count = 0;
+    if (laudusOnly) {
+      let sourceQuery = context.supabase.from('laudus_central_warehouse_stock_reconciliation_v1')
+        .select(sourceSelect, { count: 'exact' }).eq('organization_id', context.organizationId)
+        .eq('inventory_eligibility', 'eligible').eq('product_reconciliation_status', 'matched').gt('laudus_stock', 0)
+        .order('sku', { ascending: true });
+      if (productId) sourceQuery = sourceQuery.eq('canonical_product_id', productId);
+      if (search) sourceQuery = sourceQuery.or('sku.ilike.%' + sourcePattern + '%,description.ilike.%' + sourcePattern + '%');
+      const { data: sourceRows, error: sourceError, count: sourceCount } = await sourceQuery.range(offset, offset + 49);
+      if (sourceError) throw sourceError;
+      const sourceIds = [...new Set((sourceRows || []).map((row: any) => row.canonical_product_id).filter(Boolean))];
+      const { data: canonicalRows, error: canonicalError } = sourceIds.length
+        ? await context.supabase.from('bodega_motil_stock_count_catalog_v1').select(catalogSelect)
+          .eq('organization_id', context.organizationId).in('canonical_product_id', sourceIds)
+        : { data: [], error: null };
+      if (canonicalError) throw canonicalError;
+      const byId = new Map((canonicalRows || []).map((row: any) => [row.canonical_product_id, row]));
+      products = (sourceRows || []).flatMap((source: any) => {
+        const product = byId.get(source.canonical_product_id);
+        return product ? [{ ...product, laudus_quantity: source.laudus_stock, laudus_unit: source.unit_of_measure,
+          laudus_source_cutoff: source.source_date_to, laudus_synced_at: source.laudus_synced_at }] : [];
+      });
+      count = sourceCount || 0;
+    } else {
+      let catalogQuery = context.supabase.from('bodega_motil_stock_count_catalog_v1')
+        .select(catalogSelect, { count: 'exact' }).eq('organization_id', context.organizationId)
+        .order('product_code', { ascending: true });
+      if (productId) catalogQuery = catalogQuery.eq('canonical_product_id', productId);
+      if (search) catalogQuery = catalogQuery.or('product_code.ilike.%' + sourcePattern + '%,product_name.ilike.%' + sourcePattern + '%,description.ilike.%' + sourcePattern + '%');
+      const { data: canonicalRows, error: catalogError, count: catalogCount } = await catalogQuery.range(offset, offset + 49);
+      if (catalogError) throw catalogError;
+      const productIds = (canonicalRows || []).map((row: any) => row.canonical_product_id);
+      const { data: sourceRows, error: sourceError } = productIds.length
+        ? await context.supabase.from('laudus_central_warehouse_stock_reconciliation_v1').select(sourceSelect)
+          .eq('organization_id', context.organizationId).eq('inventory_eligibility', 'eligible')
+          .eq('product_reconciliation_status', 'matched').in('canonical_product_id', productIds)
+        : { data: [], error: null };
+      if (sourceError) throw sourceError;
+      const sourceById = new Map((sourceRows || []).map((row: any) => [row.canonical_product_id, row]));
+      products = (canonicalRows || []).map((product: any) => {
+        const source: any = sourceById.get(product.canonical_product_id);
+        return { ...product, laudus_quantity: source?.laudus_stock ?? null, laudus_unit: source?.unit_of_measure ?? null,
+          laudus_source_cutoff: source?.source_date_to ?? null, laudus_synced_at: source?.laudus_synced_at ?? null };
+      });
+      count = catalogCount || 0;
     }
 
     let countQuery = context.supabase.from('bodega_motil_stock_count_queue_v1')
-        .select('id,warehouse_id,canonical_product_id,product_code,product_name,unit_of_measure,counted_quantity,counted_by,counted_at,note,evidence_reference,decision,reviewed_by,reviewed_at,review_note', { count: 'exact' })
+        .select('id,warehouse_id,canonical_product_id,product_code,product_name,unit_of_measure,counted_quantity,counted_by,counted_at,note,evidence_reference,evidence_storage_path,decision,reviewed_by,reviewed_at,review_note', { count: 'exact' })
         .eq('organization_id', context.organizationId).eq('warehouse_id', warehouse.id)
         .order('counted_at', { ascending: false });
     if (productId) countQuery = countQuery.eq('canonical_product_id', productId);
-    const [{ data: products, error: catalogError, count }, { data: counts, error: countsError, count: countRecordCount }] = await Promise.all([
-      catalogQuery.range(offset, offset + 49),
+    const [{ data: counts, error: countsError, count: countRecordCount }] = await Promise.all([
       countQuery.range(countOffset, countOffset + 49),
     ]);
-    if (catalogError) throw catalogError;
     if (countsError) throw countsError;
 
     const canReview = await isAssigned(context, warehouse.id);
+    const countsWithEvidence = await Promise.all((counts || []).map(async (row: any) => {
+      if (!row.evidence_storage_path) return { ...row, evidence_url: null };
+      if (!canReview) return { ...row, evidence_url: null };
+      const { data: signed, error: signedError } = await context.supabase.storage.from(EVIDENCE_BUCKET)
+        .createSignedUrl(row.evidence_storage_path, 600);
+      if (signedError) console.error('[bodega/motil-counts][evidence-sign]', signedError.message);
+      return { ...row, evidence_url: signed?.signedUrl || null };
+    }));
     return NextResponse.json({
       warehouse: { id: warehouse.id, name: warehouse.name, code: warehouse.code },
       products: products || [],
       productCount: count || 0,
       page: Math.floor(offset / 50),
-      counts: counts || [],
+      counts: countsWithEvidence,
       countPage: Math.floor(countOffset / 50),
       countRecordCount: countRecordCount || 0,
+      laudusOnly,
       currentUserId: context.userId,
       canCount: canReview,
       canReview,
@@ -105,15 +159,27 @@ export async function POST(request: NextRequest) {
   const { context } = gate;
 
   let body: Record<string, unknown>;
+  let evidencePhoto: File | null = null;
   try {
-    const raw = await request.text();
-    if (raw.length > 8000) throw new Error('invalid-body');
-    body = JSON.parse(raw);
+    const contentType = request.headers.get('content-type') || '';
+    if (contentType.includes('multipart/form-data')) {
+      const form = await request.formData();
+      const raw = String(form.get('payload') || '');
+      if (raw.length > 8000) throw new Error('invalid-body');
+      body = JSON.parse(raw);
+      const file = form.get('evidencePhoto');
+      evidencePhoto = file instanceof File ? file : null;
+    } else {
+      const raw = await request.text();
+      if (raw.length > 8000) throw new Error('invalid-body');
+      body = JSON.parse(raw);
+    }
     if (!body || typeof body !== 'object' || Array.isArray(body)) throw new Error('invalid-body');
   } catch {
     return NextResponse.json({ error: 'Revisa los datos enviados.' }, { status: 400 });
   }
 
+  let uploadedEvidencePath: string | null = null;
   try {
     const warehouse = await centralWarehouse(context);
     if (!warehouse) return NextResponse.json({ error: 'Bodega Central (002) no está configurada.' }, { status: 503 });
@@ -142,6 +208,20 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ error: 'El producto o su unidad aún no están validados en el catálogo MOTIL.' }, { status: 409 });
       }
 
+      if (evidencePhoto && (!EVIDENCE_EXTENSIONS[evidencePhoto.type] || evidencePhoto.size <= 0 || evidencePhoto.size > MAX_EVIDENCE_BYTES)) {
+        return NextResponse.json({ error: 'Adjunta una foto JPG, PNG o WEBP de hasta 4 MB.' }, { status: 400 });
+      }
+      if (evidenceReference.length > 500) return NextResponse.json({ error: 'La referencia de evidencia es demasiado larga.' }, { status: 400 });
+      if (evidencePhoto) {
+        const extension = EVIDENCE_EXTENSIONS[evidencePhoto.type];
+        uploadedEvidencePath = `${context.organizationId}/${requestId}/${randomUUID()}.${extension}`;
+        const { error: uploadError } = await context.supabase.storage.from(EVIDENCE_BUCKET).upload(
+          uploadedEvidencePath, Buffer.from(await evidencePhoto.arrayBuffer()),
+          { contentType: evidencePhoto.type, upsert: false, cacheControl: '3600' },
+        );
+        if (uploadError) throw uploadError;
+      }
+
       const { data, error } = await context.supabase.from('bodega_motil_stock_counts_v1').insert({
         organization_id: context.organizationId,
         warehouse_id: warehouse.id,
@@ -153,6 +233,7 @@ export async function POST(request: NextRequest) {
         counted_by: context.userId,
         note: note || null,
         evidence_reference: evidenceReference || null,
+        evidence_storage_path: uploadedEvidencePath,
         request_id: requestId,
       }).select('id,counted_at').single();
 
@@ -163,11 +244,14 @@ export async function POST(request: NextRequest) {
         if (previousError) throw previousError;
         if (previous && previous.canonical_product_id === productId && previous.counted_by === context.userId
             && Number(previous.counted_quantity) === Number(countedQuantity)) {
+          if (uploadedEvidencePath) await context.supabase.storage.from(EVIDENCE_BUCKET).remove([uploadedEvidencePath]);
+          uploadedEvidencePath = null;
           return NextResponse.json({ recorded: true, duplicate: true, countId: previous.id, countedAt: previous.counted_at, stockChanged: false });
         }
         return NextResponse.json({ error: 'Este registro ya se utilizó. Actualiza el conteo.' }, { status: 409 });
       }
       if (error) throw error;
+      uploadedEvidencePath = null;
       return NextResponse.json({ recorded: true, duplicate: false, countId: data.id, countedAt: data.counted_at, stockChanged: false }, { status: 201 });
     }
 
@@ -205,6 +289,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Acción de conteo no válida.' }, { status: 400 });
   } catch (error) {
     console.error('[bodega/motil-counts][POST]', error);
+    if (uploadedEvidencePath) await context.supabase.storage.from(EVIDENCE_BUCKET).remove([uploadedEvidencePath]).catch(() => undefined);
     return NextResponse.json({ error: 'No fue posible guardar el registro. El stock disponible no fue modificado.' }, { status: 500 });
   }
 }

@@ -96,6 +96,10 @@ function periodLabel(value?: string | null) {
   return date.toLocaleDateString('es-CL', { month: 'long', year: 'numeric' });
 }
 
+function documentObserved(doc: PortalDoc) {
+  return doc.l1_status === 'no_cumple' || doc.l2_status === 'no_cumple';
+}
+
 function statusBadge(status: string) {
   const normalized = String(status || '').toLowerCase();
   if (normalized === 'aprobado') {
@@ -216,7 +220,8 @@ function PortalDocRow({
   isCorrection: boolean;
 }) {
   const [uploading, setUploading] = useState(false);
-  const observed = doc.l1_status === 'no_cumple' || doc.l2_status === 'no_cumple';
+  const observed = documentObserved(doc);
+  const approved = !observed && (doc.l1_status === 'cumple' || doc.l2_status === 'cumple');
   const canReplace = canUpload && (!isCorrection || observed);
   const [fileName, setFileName] = useState('');
 
@@ -278,7 +283,8 @@ function PortalDocRow({
             ) : (
               <Badge variant="outline">Pendiente</Badge>
             )}
-            {(doc.l1_status || doc.l2_status) ? statusBadge(doc.l1_status || doc.l2_status || 'pendiente') : null}
+            {observed && <Badge variant="destructive">Observado</Badge>}
+            {approved && <Badge variant="secondary">Revisado</Badge>}
           </div>
         </div>
 
@@ -293,7 +299,8 @@ function PortalDocRow({
               className="hidden"
               disabled={!carpetaId || !canReplace || uploading}
               onChange={(event) => {
-                const file = event.target.files?.[0];
+                const file = event.currentTarget.files?.[0];
+                event.currentTarget.value = '';
                 if (file) {
                   uploadFile(file);
                 }
@@ -314,10 +321,24 @@ function PortalContent({
   onRefresh,
 }: {
   session: PortalSession;
-  onRefresh: () => void;
+  onRefresh: () => Promise<unknown>;
 }) {
   const [submitting, setSubmitting] = useState(false);
+  const [receipt, setReceipt] = useState<{ folderId: string; submittedAt: string } | null>(null);
   const [search, setSearch] = useState('');
+  const folder = session.carpeta;
+  const receiptPendingRefresh = folder && receipt?.folderId === folder.id && receipt.submittedAt !== folder.submitted_at;
+  const status = receiptPendingRefresh ? 'en_revision_l1' : folder?.status;
+  const submittedAt = receiptPendingRefresh ? receipt.submittedAt : folder?.submitted_at;
+  const observedCount = session.docs.filter(documentObserved).length;
+  const isCorrection = status === 'rechazado';
+  const canUpload = session.can_upload && (status === 'pendiente' || isCorrection);
+  const canSubmit = canUpload && session.uploaded_count > 0 && (!isCorrection || observedCount === 0);
+  const sortedDocs = [...session.docs].sort((a, b) =>
+    Number(documentObserved(b)) - Number(documentObserved(a)) ||
+    Number(Boolean(a.file_name)) - Number(Boolean(b.file_name)) ||
+    a.slot_index - b.slot_index
+  );
 
   const eeccFiltered = useMemo(() => {
     const term = search.trim().toLowerCase();
@@ -332,12 +353,12 @@ function PortalContent({
   }, [search, session.eecc_list]);
 
   const submitCarpeta = async () => {
-    if (!session.carpeta?.id) return;
+    if (!folder?.id || !canSubmit || submitting) return;
     setSubmitting(true);
 
     try {
       const response = await fetch(
-        `/api/portal/subcontratistas/carpeta/${session.carpeta.id}/submit`,
+        `/api/portal/subcontratistas/carpeta/${folder.id}/submit`,
         {
           method: 'POST',
           credentials: 'include',
@@ -349,8 +370,11 @@ function PortalContent({
         throw new Error(payload.error || 'No se pudo enviar la carpeta');
       }
 
+      if (typeof payload.submitted_at === 'string') {
+        setReceipt({ folderId: folder.id, submittedAt: payload.submitted_at });
+      }
       toast.success('Carpeta enviada a revisión');
-      onRefresh();
+      await onRefresh().catch(() => undefined);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'No se pudo enviar la carpeta');
     } finally {
@@ -383,14 +407,31 @@ function PortalContent({
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex flex-wrap items-center gap-3 text-sm">
             <span className="font-medium tabular-nums">{session.uploaded_count} / {session.total_documents} documentos</span>
-            {statusBadge(session.carpeta?.status || 'pendiente')}
+            {status && statusBadge(status)}
           </div>
-          <Button size="sm" disabled={!session.carpeta || !['pendiente', 'rechazado'].includes(session.carpeta.status) || submitting} onClick={submitCarpeta}>
-            {submitting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
-            {session.carpeta?.status === 'rechazado' ? 'Reenviar correcciones' : 'Enviar a revisión'}
-          </Button>
+          {canUpload && (
+            <Button size="sm" disabled={!canSubmit || submitting} onClick={submitCarpeta}>
+              {submitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              {isCorrection ? 'Reenviar correcciones' : 'Enviar a revisión'}
+            </Button>
+          )}
         </div>
         <Progress value={session.total_documents > 0 ? session.uploaded_count / session.total_documents * 100 : 0} className="h-1" />
+        <div role="status" className="space-y-1 text-sm text-muted-foreground">
+          {submittedAt && (
+            <p>Último envío a revisión: <time dateTime={submittedAt}>{new Date(submittedAt).toLocaleString('es-CL', {
+              dateStyle: 'medium',
+              timeStyle: 'short',
+              timeZone: 'America/Santiago',
+            })}</time></p>
+          )}
+          {status === 'pendiente' && session.uploaded_count === 0 && (
+            <p>Carga al menos un archivo para enviar la carpeta a revisión.</p>
+          )}
+          {isCorrection && observedCount > 0 && (
+            <p>Documentos por corregir: {observedCount}. Reemplázalos antes de reenviar.</p>
+          )}
+        </div>
         {session.warning ? <p role="alert" className="text-sm text-destructive">{session.warning}</p> : null}
       </header>
 
@@ -406,15 +447,10 @@ function PortalContent({
             <CardHeader>
               <CardTitle className="text-base">Documentos requeridos</CardTitle>
               <CardDescription>
-                Primero los pendientes. PDF, Word o Excel, hasta 50 MB por archivo.
+                Los documentos observados aparecen primero. Puedes cargar PDF, Word o Excel.
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
-              {!session.carpeta ? (
-                <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-100">
-                  No se pudo crear la carpeta todavía. Revisa que la EECC tenga correo de contacto.
-                </div>
-              ) : null}
               <div className="flex items-center justify-between gap-4">
                 <div className="text-sm text-muted-foreground">
                   {session.uploaded_count} de {session.total_documents} documentos cargados
@@ -425,14 +461,14 @@ function PortalContent({
               </div>
 
               <div className="space-y-2">
-                {[...session.docs].sort((a, b) => Number(Boolean(a.file_name)) - Number(Boolean(b.file_name)) || a.slot_index - b.slot_index).map((doc) => (
+                {sortedDocs.map((doc) => (
                   <PortalDocRow
                     key={doc.id}
                     doc={doc}
                     carpetaId={session.carpeta?.id || ''}
                     onUploaded={onRefresh}
-                    canUpload={session.can_upload && !!session.carpeta && !['aprobado', 'en_revision_l1', 'en_revision_l2'].includes(session.carpeta.status)}
-                    isCorrection={session.carpeta?.status === 'rechazado'}
+                    canUpload={canUpload && !submitting}
+                    isCorrection={isCorrection}
                   />
                 ))}
               </div>

@@ -21,6 +21,8 @@ const PUBLIC_API_ROUTES = new Set([
   '/api/health',
   '/api/auth/login',
   '/api/auth/logout',
+  // First access is authorized by its single-use bearer token in the handler.
+  '/api/auth/first-access',
   '/api/integrations/greenapi/webhook',
   // Service-to-service route validates N3URALIA_TAX_GROUPS_TOKEN in the handler.
   '/api/integrations/n3uralia-tax/whatsapp-groups',
@@ -28,6 +30,7 @@ const PUBLIC_API_ROUTES = new Set([
   '/api/integrations/n3uralia-tax/whatsapp-send',
   // The cron handler validates CRON_SECRET before doing any work.
   '/api/cron/weather-capture',
+  '/api/cron/patagua-reconcile',
   '/api/cron/whatsapp-daily',
   '/api/cron/whatsapp-history',
   '/api/cron/whatsapp-media',

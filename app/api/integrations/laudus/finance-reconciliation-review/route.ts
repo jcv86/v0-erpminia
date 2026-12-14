@@ -2,6 +2,7 @@ export const dynamic = 'force-dynamic';
 
 import { NextRequest, NextResponse } from 'next/server';
 import { createHash } from 'node:crypto';
+import { financeReviewFilter, reviewKind, reviewPriority, reviewPriorityRank } from '@/lib/integrations/laudus/finance-review-queue.mjs';
 import { getOrganizationContext } from '@/lib/api/organization-context';
 import {
   getUserModuleAccess,
@@ -69,7 +70,7 @@ export async function GET(request: NextRequest) {
         .select('id,issue_type,status,evidence_reference,resolution_note,reviewed_at,updated_at', { count: 'exact' })
         .eq('organization_id', context.organizationId)
         .in('status', ['accepted','ignored','resolved'])
-        .or('issue_key.like.laudus:cxp_inconsistente:%,issue_key.like.laudus:open_invoice_trace_once:%,issue_key.like.laudus:purchase_order_unresolved:%,issue_key.like.laudus:cost_center_pending:%,issue_key.like.laudus:invoice_discrepancy:%')
+        .or(financeReviewFilter)
         .order('updated_at', { ascending: false })
         .order('id')
         .range((page - 1) * 25, page * 25 - 1);
@@ -78,35 +79,38 @@ export async function GET(request: NextRequest) {
     }
     const { data: rows, error, count } = await context.supabase
       .from('data_reconciliation_reviews')
-      .select('id,issue_key,entity_type,entity_id,issue_type,evidence_reference,created_at,updated_at', { count: 'exact' })
+      .select('id,issue_key,entity_type,entity_id,issue_type,field_name,evidence_reference,resolution_note,created_at,updated_at', { count: 'exact' })
       .eq('organization_id', context.organizationId)
       .eq('status', 'open')
-      .or('issue_key.like.laudus:cxp_inconsistente:%,issue_key.like.laudus:open_invoice_trace_once:%,issue_key.like.laudus:purchase_order_unresolved:%,issue_key.like.laudus:cost_center_pending:%,issue_key.like.laudus:invoice_discrepancy:%')
+      .or(financeReviewFilter)
       .order('updated_at', { ascending: false })
+      .order('id')
       .limit(100);
 
-    if (error) throw error;
+    if (error || count === null) throw error ?? new Error('Missing review count');
 
     const authority = await financeDecisionAuthority(context.userId, context.role);
     const canDecide = access.canWrite && authority.allowed;
 
+    const mappedRows = (rows || []).map((row) => ({
+      id: row.id,
+      issueKey: row.issue_key,
+      entityType: row.entity_type,
+      entityId: row.entity_id,
+      issueType: row.issue_type,
+      fieldName: row.field_name,
+      evidenceReference: row.evidence_reference,
+      resolutionNote: canDecide ? row.resolution_note : null,
+      updatedAt: row.updated_at,
+      kind: reviewKind(row.issue_key),
+      priority: reviewPriority(String(row.issue_key || ''), row.resolution_note),
+    })).sort((a, b) => reviewPriorityRank(a.priority) - reviewPriorityRank(b.priority)
+      || String(b.updatedAt || '').localeCompare(String(a.updatedAt || ''))
+      || String(a.id).localeCompare(String(b.id)));
+    if (mappedRows.some(row => row.kind === null)) throw new Error('Unexpected review family');
+
     return NextResponse.json({
-      rows: (rows || []).map((row) => ({
-        id: row.id,
-        issueKey: row.issue_key,
-        entityType: row.entity_type,
-        entityId: row.entity_id,
-        issueType: row.issue_type,
-        evidenceReference: row.evidence_reference,
-        updatedAt: row.updated_at,
-        kind: String(row.issue_key).startsWith('laudus:cxp_inconsistente:')
-          ? 'accounts_payable_inconsistency'
-          : String(row.issue_key).startsWith('laudus:purchase_order_unresolved:')
-            ? 'purchase_order_reconciliation'
-            : String(row.issue_key).startsWith('laudus:cost_center_pending:')
-              ? 'cost_center_reconciliation'
-              : 'invoice_trace',
-      })),
+      rows: mappedRows,
       canDecide,
       owner: {
         cargo: 'Gerente de Finanzas',
@@ -119,11 +123,14 @@ export async function GET(request: NextRequest) {
         scope: 'Sólo conciliaciones Laudus; no amplía acceso general a Finanzas.',
       },
       summary: {
-        pending: count ?? (rows || []).length,
-        accountsPayable: (rows || []).filter((row) => String(row.issue_key).startsWith('laudus:cxp_inconsistente:')).length,
-        purchaseOrders: (rows || []).filter((row) => String(row.issue_key).startsWith('laudus:purchase_order_unresolved:')).length,
-        costCenters: (rows || []).filter((row) => String(row.issue_key).startsWith('laudus:cost_center_pending:')).length,
-        trace: (rows || []).filter((row) => String(row.issue_key).startsWith('laudus:open_invoice_trace_once:')).length,
+        pending: count,
+        loaded: mappedRows.length,
+        accountsPayable: mappedRows.filter(row => row.kind === 'accounts_payable_inconsistency').length,
+        purchaseOrders: mappedRows.filter(row => row.kind === 'purchase_order_reconciliation').length,
+        costCenters: mappedRows.filter(row => row.kind === 'cost_center_reconciliation').length,
+        trace: mappedRows.filter(row => row.kind === 'invoice_trace').length,
+        highConfidence: mappedRows.filter(row => row.priority === 'high_confidence').length,
+        conflicts: mappedRows.filter(row => row.priority === 'conflict').length,
       },
       policy: {
         reasonRequired: true,
@@ -209,7 +216,7 @@ export async function POST(request: NextRequest) {
   try {
     const { data: review, error: loadError } = await context.supabase
       .from('data_reconciliation_reviews')
-      .select('id,issue_key,status')
+      .select('id,issue_key,status,resolution_note')
       .eq('organization_id', context.organizationId)
       .eq('id', reviewId)
       .maybeSingle();
@@ -218,18 +225,14 @@ export async function POST(request: NextRequest) {
     if (!review) return NextResponse.json({ error: 'Conciliación no encontrada.' }, { status: 404 });
     if (review.status !== 'open') return NextResponse.json({ error: 'Esta conciliación ya fue resuelta.' }, { status: 409 });
 
-    const valid =
-      String(review.issue_key).startsWith('laudus:cxp_inconsistente:') ||
-      String(review.issue_key).startsWith('laudus:open_invoice_trace_once:') ||
-      String(review.issue_key).startsWith('laudus:purchase_order_unresolved:') ||
-      String(review.issue_key).startsWith('laudus:cost_center_pending:') ||
-      String(review.issue_key).startsWith('laudus:invoice_discrepancy:');
+    const valid = reviewKind(review.issue_key) !== null;
 
     if (!valid) return NextResponse.json({ error: 'La conciliación no pertenece a Administración y Finanzas.' }, { status: 400 });
 
     const status = decision === 'approve' ? 'accepted' : 'ignored';
     const actor = context.userName || context.userEmail || context.userId;
     const resolutionNote = [
+      review.resolution_note ? String(review.resolution_note) : null,
       `decision=${decision}`,
       'area=administracion_finanzas',
       `authority=${authority.projectLead ? 'project_lead' : 'area_owner'}`,
@@ -237,7 +240,7 @@ export async function POST(request: NextRequest) {
       `reason=${reason}`,
       'canonical_mutation=false',
       'laudus_mutation=false',
-    ].join(' | ');
+    ].filter(Boolean).join(' | ');
 
     const { data: updatedReview, error: updateError } = await context.supabase
       .from('data_reconciliation_reviews')

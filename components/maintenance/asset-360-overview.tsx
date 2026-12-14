@@ -4,6 +4,12 @@ import { useEffect, useState } from 'react';
 import useSWR from 'swr';
 import type { Locale } from '@/lib/i18n/dictionaries';
 import { AssetCommunications } from '@/components/maintenance/asset-communications';
+import { RecoveryCommitments } from '@/components/maintenance/recovery-commitments';
+import { AssetHealthReadiness } from '@/components/maintenance/asset-health-readiness';
+import type { EquipmentRecovery } from '@/lib/maintenance/equipment-recovery';
+import type { AssetInstallationEvidence } from '@/lib/maintenance/asset-installation-evidence';
+import type { AssetDailyReports } from '@/lib/maintenance/asset-daily-reports';
+import { hasRecoveryAttention } from '@/components/maintenance/asset-360/attention-card';
 import {
   Activity,
   AlertTriangle,
@@ -170,6 +176,8 @@ type Asset360Response = {
     created_at?: string | null;
   }>;
   installedParts?: Asset360PartsRow[];
+  installationEvidence?: AssetInstallationEvidence;
+  dailyReports?: AssetDailyReports;
   pendingParts?: Asset360PartsRow[];
   economicHistory?: Asset360EconomicHistoryRow[];
   drillEconomics?: Asset360DrillEconomics;
@@ -229,6 +237,7 @@ type Asset360Response = {
   maintenancePlanning?: Asset360MaintenancePlanningRow[];
   canEdit?: boolean;
   closeReadiness?: Asset360ActionableWorkOrder[];
+  recovery?: EquipmentRecovery;
 };
 
 const fetcher = async (url: string): Promise<Asset360Response> => {
@@ -290,6 +299,7 @@ export function Asset360Overview({
   }
 
   const asset = data.asset;
+  const recoveryFocused = hasRecoveryAttention(data.recovery);
   const summary = data.summary || {
     activeWorkOrders: 0,
     criticalOpen: 0,
@@ -459,7 +469,7 @@ export function Asset360Overview({
 
   const hasPurchaseEvidence = Number(purchaseHistorySummary?.purchaseLines || 0) > 0 || procurementOrders.length > 0;
   const hasMaintenanceEvidence = auditedInterventions.length > 0 || Number(operationalState?.work_order_count || 0) > 0;
-  const hasMaterialEvidence = installedParts.length > 0 || pendingParts.length > 0 || supplyChain.length > 0;
+  const hasMaterialEvidence = installedParts.length > 0 || pendingParts.length > 0 || supplyChain.length > 0 || Boolean(data.installationEvidence?.rows.length) || data.installationEvidence?.state === 'unavailable';
   const hasProductionEvidence = drillingHistory.length > 0 || Number(operationalState?.drilling_report_count || 0) > 0;
   const hasRuntimeEvidence =
     meterHistory.length > 0 ||
@@ -504,6 +514,13 @@ export function Asset360Overview({
   const coverageMissingCount = coverageItems.length - coverageAvailableCount;
   const planningPriorityText = String(maintenancePriority?.priority || '');
 
+  const lastMaintenanceAt = auditedInterventions
+    .map((row) => row.closed_at || row.workOrder?.completion_date || null)
+    .filter(Boolean)
+    .map((value) => ({ value: String(value), time: new Date(String(value)).getTime() }))
+    .filter((item) => !Number.isNaN(item.time))
+    .sort((a, b) => b.time - a.time)[0]?.value || null;
+
   return (
     <div className="space-y-5">
       <Asset360IdentityHeader
@@ -515,9 +532,8 @@ export function Asset360Overview({
         metrics={metrics}
       />
 
-      <AssetCommunications assetId={asset.id} locale={locale} />
-
       <Asset360AttentionCard
+        recovery={data.recovery}
         criticalOpen={summary.criticalOpen}
         overduePreventives={summary.overduePreventives}
         operationalBlockers={summary.operationalBlockers}
@@ -525,6 +541,32 @@ export function Asset360Overview({
         planningPriorityText={planningPriorityText}
         actionableWorkOrder={actionableWorkOrder}
         maintenancePriority={maintenancePriority}
+      />
+
+      <RecoveryCommitments key={asset.id} assetId={asset.id} />
+
+      <AssetCommunications assetId={asset.id} locale={locale} />
+
+      <AssetHealthReadiness
+        recoveryFocused={recoveryFocused}
+        assetId={asset.id}
+        operationalStatus={displayStatus}
+        operationalStatusAt={asset.operational_status_evidence_at}
+        activeWorkOrders={summary.activeWorkOrders}
+        criticalOpen={summary.criticalOpen}
+        overduePreventives={summary.overduePreventives}
+        operationalBlockers={summary.operationalBlockers}
+        latestMeter={runtime?.latest_meter_hours ?? runtimeCostIntelligence?.latest_meter_hours ?? null}
+        meterUnit={runtime?.latest_meter_unit || effectiveMeterSuffix || asset.meter_unit || 'h'}
+        lastMeterAt={runtime?.last_reading_at || runtimeCostIntelligence?.last_reading_at || null}
+        lastMaintenanceAt={lastMaintenanceAt}
+        pendingPartsCount={pendingParts.length}
+        materialShortageCount={materialShortageCount}
+        coverageAvailable={coverageAvailableCount}
+        coverageTotal={coverageItems.length}
+        latestEvidenceAt={latestEvidence?.value || null}
+        unavailableSources={data.unavailableSources || []}
+        planningAction={maintenancePriority?.recommended_action || null}
       />
 
       <Asset360MaintenanceSection
@@ -543,6 +585,7 @@ export function Asset360Overview({
       <Asset360AvailabilitySection
         operationalState={operationalState}
         generatedAt={data.generatedAt}
+        dailyReports={data.dailyReports}
       />
 
       <Asset360EconomicsSection
@@ -553,6 +596,7 @@ export function Asset360Overview({
       />
 
       <Asset360PurchaseSection
+        recoveryFocused={recoveryFocused}
         hasPurchaseEvidence={hasPurchaseEvidence}
         supplyChain={supplyChain}
         procurementOrders={procurementOrders}
@@ -609,6 +653,7 @@ export function Asset360Overview({
         hasMaterialEvidence={hasMaterialEvidence}
         pendingParts={pendingParts}
         installedParts={installedParts}
+        installationEvidence={data.installationEvidence}
         latestPlanPartsStatus={latestPlan?.parts_status_raw}
       />
 

@@ -1,0 +1,58 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {PGlite} from '@electric-sql/pglite';
+const migration=await readFile(new URL('../supabase/migrations/20261203180000_minas_closure_documentary_review.sql',import.meta.url),'utf8');
+const id=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
+const [org,other,lead,support,outsider,leadCargo,supportCargo,doc,row]=Array.from({length:9},(_,i)=>id(i+1));
+test('documentary review SQL enforces roles, revision, immutable receipts and tenant isolation',async()=>{
+ const db=new PGlite();
+ try{
+  await db.exec(String.raw`
+   create role anon;create role authenticated;create role service_role;
+   create table organizations(id uuid primary key);
+   create table cargos(id uuid primary key,name text);
+   create table profiles(id uuid primary key,organization_id uuid,cargo_id uuid,status text,full_name text);
+   create table user_roles(user_id uuid,organization_id uuid);
+   create table role_matrix(cargo_id uuid,module_key text,access_level text);
+   create table production_source_documents(id uuid primary key,organization_id uuid,source_file text,source_file_sha256 text,period_start date,period_end date,created_at timestamptz,canonical_role text,source_kind text);
+   create table production_source_normalized_records(id uuid primary key,organization_id uuid,source_file_sha256 text,record_type text,source_sheet text,source_row int,normalized_values jsonb,semantic_status text);
+  `);
+  await db.query('insert into organizations values($1),($2)',[org,other]);
+  await db.query('insert into cargos values($1,$2),($3,$4)',[leadCargo,'JEFE ING. PLA MINA',supportCargo,'ASISTENTE INGENIERÍA Y PLANIFICACIÓN MINAS']);
+  await db.query('insert into profiles values($1,$2,$3,$4,$5),($6,$2,$7,$4,$8),($9,$10,$7,$4,$11)',[lead,org,leadCargo,'active','Lead',support,supportCargo,'Support',outsider,other,'Outsider']);
+  await db.query('insert into user_roles values($1,$2),($3,$2),($4,$5)',[lead,org,support,outsider,other]);
+  await db.query('insert into role_matrix values($1,$2,$3),($4,$2,$3)',[leadCargo,'prod_operaciones','ED',supportCargo]);
+  await db.query('insert into production_source_documents values($1,$2,$3,$4,$5,$6,now(),$7,$8)',[doc,org,'Nueva stock test.xlsx','fixture-hash','2026-11-01','2026-11-30','canonical','actual']);
+  await db.query('insert into production_source_normalized_records values($1,$2,$3,$4,$5,2,$6,$7)',[row,org,'fixture-hash','stock_week_initial_balance_source','sheet',JSON.stringify({value:32333}),'source_reported']);
+  await db.exec(migration);
+  const get=async()=> (await db.query('select read_minas_stock_review_snapshot($1) as s',[org])).rows[0].s;
+  const source=await get();
+  assert.equal(source.state,'available');assert.equal(source.rows.length,1);assert.match(source.revision,/^[0-9a-f]{64}$/);
+  const act=(actor,kind,action,previous=null,day='2026-11-23',revision=source.revision)=>db.query('select record_minas_closure_review($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) as e',[org,actor,doc,revision,day,kind,action,previous,'Explanation fixture','Workbook row']);
+  await assert.rejects(act(lead,'opening_adjustment','submit'),/Acción no permitida/);
+  await assert.rejects(act(outsider,'opening_adjustment','submit'),/No autorizado/);
+  const submitted=(await act(support,'opening_adjustment','submit')).rows[0].e;
+  assert.equal(submitted.state,'submitted');
+  await assert.rejects(act(support,'opening_adjustment','acknowledge',submitted.id),/Acción no permitida/);
+  await assert.rejects(act(lead,'opening_adjustment','acknowledge'),/La revisión cambió/);
+  const reviewed=(await act(lead,'opening_adjustment','acknowledge',submitted.id)).rows[0].e;
+  assert.equal(reviewed.state,'acknowledged');
+  assert.equal(reviewed.previous_event_id,submitted.id);
+  const difference=(await act(support,'difference','submit',null,'2026-11-24')).rows[0].e;
+  await assert.rejects(act(lead,'difference','acknowledge',difference.id,'2026-11-24'),/Acción no permitida/);
+  const returned=(await act(lead,'difference','return',difference.id,'2026-11-24')).rows[0].e;
+  assert.equal(returned.state,'returned');
+  await db.query("update role_matrix set access_level='LEC' where cargo_id=$1",[supportCargo]);
+  await assert.rejects(act(support,'difference','submit',returned.id,'2026-11-24'),/No autorizado/);
+  await db.query("update role_matrix set access_level='ED' where cargo_id=$1",[supportCargo]);
+  await db.query("update production_source_normalized_records set normalized_values=jsonb_build_object('value',32000) where id=$1",[row]);
+  const newer=await get();assert.notEqual(newer.revision,source.revision);
+  await assert.rejects(act(support,'difference','submit',returned.id,'2026-11-24'),/La fuente del cierre cambió/);
+  const history=(await db.query('select read_minas_closure_reviews($1,$2,$3) as r',[org,newer.revision,'2026-11-23'])).rows[0].r;
+  assert.equal(history.current.length,0);assert.equal(history.history.length,2);
+  await assert.rejects(db.query('update production_mineral_closure_review_events set note=$1 where id=$2',['changed',reviewed.id]),/immutable/);
+  const acl=(await db.query("select has_function_privilege('authenticated','public.record_minas_closure_review(uuid,uuid,uuid,text,date,text,text,uuid,text,text)','execute') as allowed,has_table_privilege('service_role','public.production_mineral_closure_review_events','INSERT') as direct_insert")).rows[0];
+  assert.equal(acl.allowed,false);assert.equal(acl.direct_insert,false);
+ } finally{await db.close();}
+});

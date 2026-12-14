@@ -9,7 +9,10 @@ type CountResult = { count: number | null; error: { message: string } | null };
 async function count(query: PromiseLike<CountResult>) {
   const result = await query;
   if (result.error) throw new Error(result.error.message);
-  return result.count ?? 0;
+  if (typeof result.count !== 'number' || !Number.isSafeInteger(result.count) || result.count < 0) {
+    throw new Error('Cobertura de evidencia no confirmada');
+  }
+  return result.count;
 }
 
 export async function GET(request: NextRequest) {
@@ -96,10 +99,9 @@ export async function GET(request: NextRequest) {
         automaticCanonicalMutation: false,
         humanReviewRequired: true,
       },
-    });
+    }, { headers: { 'Cache-Control': 'private, no-store' } });
   } catch (error) {
-    const message = error instanceof Error ? error.message : 'No se pudo cargar la cadena de evidencia';
     console.error('[procurement/evidence-chain]', error);
-    return NextResponse.json({ error: message }, { status: 500 });
+    return NextResponse.json({ error: 'No se pudo verificar la cadena de evidencia.' }, { status: 503, headers: { 'Cache-Control': 'private, no-store' } });
   }
 }

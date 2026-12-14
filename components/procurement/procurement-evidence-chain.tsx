@@ -38,30 +38,36 @@ type EvidenceChain = {
 const fetcher = async (url: string): Promise<EvidenceChain> => {
   const response = await fetch(url, { credentials: 'include', cache: 'no-store' });
   const payload = await response.json().catch(() => null);
-  if (!response.ok) throw new Error(payload?.error || 'No se pudo cargar la cadena de evidencia');
+  if (!response.ok || !payload || payload.readOnly !== true) throw new Error(payload?.error || 'No se pudo cargar la cadena de evidencia');
   return payload as EvidenceChain;
 };
 
 function number(value: unknown) {
-  const n = Number(value);
-  return Number.isFinite(n) ? new Intl.NumberFormat('es-CL').format(n) : '—';
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
+    ? new Intl.NumberFormat('es-CL').format(value) : '—';
 }
 
 export function ProcurementEvidenceChain() {
   const { data, error, isLoading } = useSWR<EvidenceChain>('/api/procurement/evidence-chain', fetcher);
 
-  const operationalOrders = Number(data?.operational?.orders || 0);
-  const receipts = Number(data?.operational?.receipts || 0);
-  const invoices = Number(data?.operational?.invoices || 0);
-  const matched = Number(data?.operational?.threeWay?.matched || 0);
-  const exceptions = Number(data?.operational?.threeWay?.exception || 0);
-  const rejected = Number(data?.operational?.threeWay?.rejected || 0);
-  const pendingReceipt = Number(data?.operational?.threeWay?.pendingReceipt || 0);
-  const historical = Number(data?.historical?.purchaseOrdersReferenceOnly || 0);
-  const laudusInvoices = Number(data?.laudus?.invoices || 0);
-  const laudusPaid = Number(data?.laudus?.paid || 0);
-  const laudusPartial = Number(data?.laudus?.partiallyPaid || 0);
-  const laudusUnpaid = Number(data?.laudus?.unpaid || 0);
+  const operationalOrders = data?.operational?.orders;
+  const receipts = data?.operational?.receipts;
+  const invoices = data?.operational?.invoices;
+  const matched = data?.operational?.threeWay?.matched;
+  const exceptions = data?.operational?.threeWay?.exception;
+  const rejected = data?.operational?.threeWay?.rejected;
+  const pendingReceipt = data?.operational?.threeWay?.pendingReceipt;
+  const historical = data?.historical?.purchaseOrdersReferenceOnly;
+  const laudusInvoices = data?.laudus?.invoices;
+  const laudusPaid = data?.laudus?.paid;
+  const laudusPartial = data?.laudus?.partiallyPaid;
+  const laudusUnpaid = data?.laudus?.unpaid;
+
+  if (error || (!isLoading && !data)) return (
+    <Card><CardContent className="p-4 text-sm text-muted-foreground" role="status">
+      No se pudo verificar la cadena de evidencia. No significa que no existan órdenes, facturas ni pagos.
+    </CardContent></Card>
+  );
 
   return (
     <Card>
@@ -76,12 +82,6 @@ export function ProcurementEvidenceChain() {
           </div>
           <span className="rounded-full border px-2.5 py-1 text-xs text-muted-foreground">Solo lectura</span>
         </div>
-
-        {error ? (
-          <div className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">
-            No se pudo cargar la cadena. {error.message}
-          </div>
-        ) : null}
 
         <div className="grid gap-3 lg:grid-cols-4">
           <section className="rounded-lg border p-4">

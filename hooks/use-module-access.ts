@@ -11,6 +11,8 @@ export interface ModuleAccessResponse {
   cargoName: string | null;
   role: string | null;
   access: Record<string, AccessLevel>;
+  organizationId?: string | null;
+  user?: { id?: string | null; fullName?: string | null };
 }
 
 const fetcher = async (url: string): Promise<ModuleAccessResponse> => {
@@ -64,6 +66,9 @@ export function useModuleAccess() {
     role: data?.role ?? null,
     cargoId: data?.cargoId ?? null,
     cargoName: data?.cargoName ?? null,
+    userId: data?.user?.id ?? null,
+    fullName: data?.user?.fullName ?? null,
+    organizationId: data?.organizationId ?? null,
     access,
     getLevel,
     canView,

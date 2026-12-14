@@ -6,9 +6,9 @@ const api = await readFile(new URL('../app/api/intelligence/engineering-assistan
 const home = await readFile(new URL('../components/dashboard/dashboard-home.tsx', import.meta.url),'utf8');
 const widget = await readFile(new URL('../components/intelligence/senior-assistant-widget.tsx', import.meta.url),'utf8');
 
-test('existing mine planning cargo and new engineering-projects cargo are both accepted without wildcard or admin bypass', () => {
-  assert.match(api, /new Set\(\['JEFE ING\. PLA MINA', 'JEFE INGENIERIA Y PROYECTOS'\]\)/);
-  assert.match(api, /ENGINEERING_CARGOS\.has\(cargo\.name\)/);
+test('the three approved Engineering cargo names are normalized and allowlisted without wildcard or admin bypass', () => {
+  assert.match(api, /const ENGINEERING_CARGOS = new Set\(\[\s*'jefe ing\. pla mina',\s*'jefe ingenieria y proyectos',\s*'asistente ingenieria y planificacion minas',?\s*\]\);/);
+  assert.match(api, /if \(cargoError \|\| !cargo\?\.name \|\| !ENGINEERING_CARGOS\.has\(normalizeCargo\(cargo\.name\)\)\) return \{/);
   assert.match(api, /getModuleAccessLevel\(context\.userId, context\.role, MODULE_KEYS\.PROD_TOPOGRAFIA\)/);
   assert.match(api, /access !== 'ED' && access !== 'LEC'/);
   assert.match(api, /\.eq\('organization_id', context\.organizationId\)/);

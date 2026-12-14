@@ -24,6 +24,8 @@ const productionWriteRoles = new Set([
 ]);
 
 const productionSelfServiceMutationPaths = new Set([
+  // This route requires PROD_OPERACIONES edit permission and validates the original workbook server-side.
+  '/api/produccion/import/extraction',
   '/api/produccion/geologia/assistant',
   '/api/produccion/geologia/hypotheses',
   '/api/produccion/geologia/formal-intervals',
@@ -55,6 +57,10 @@ export function isOrganizationSuccessContext(
 
 function normalizeRole(role?: string | null) {
   return String(role || '').trim().toLowerCase();
+}
+
+export function hasMaintenanceWriteRole(role?: string | null) {
+  return maintenanceWriteRoles.has(normalizeRole(role));
 }
 
 function isMutation(request: NextRequest, prefix: string) {

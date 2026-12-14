@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { useState } from 'react';
 import useSWR from 'swr';
 import { ArrowRight, RefreshCw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -13,6 +14,8 @@ type Candidate = {
   priority: string | null;
   status: string | null;
   scheduledDate: string | null;
+  disposition: 'pending_review' | 'required_unplanned' | 'conflict';
+  hasRequirements: boolean;
 };
 
 type Payload = {
@@ -20,6 +23,13 @@ type Payload = {
   activeOrdersReviewed: number;
   requirementsRegisteredOrders: number;
   withoutRegisteredRequirements: number;
+  pendingReviewOrders: number;
+  notRequiredOrders: number;
+  requiredUnplannedOrders: number;
+  conflictOrders: number;
+  reviewedRegisteredOrders: number;
+  attentionOrders: number;
+  canDeclareMaterials: boolean;
   partial: boolean;
   reviewCandidates: Candidate[];
   mandatory: false;
@@ -40,6 +50,30 @@ export function MaintenanceMaterialsAttention({ locale }: { locale: Locale }) {
     { revalidateOnFocus: false },
   );
   const english = locale === 'en';
+  const [expanded, setExpanded] = useState(false);
+  const [busyOrder, setBusyOrder] = useState<string | null>(null);
+  const [decisionError, setDecisionError] = useState<string | null>(null);
+  const [decisionMessage, setDecisionMessage] = useState<string | null>(null);
+  const declareMaterials = async (order: Candidate, requiresMaterials: boolean) => {
+    if (busyOrder || !data?.canDeclareMaterials || order.disposition !== 'pending_review') return;
+    setBusyOrder(order.workOrderId);
+    setDecisionError(null);
+    setDecisionMessage(null);
+    try {
+      const response = await fetch('/api/maintenance/materials-attention', {
+        method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ workOrderId: order.workOrderId, requiresMaterials }),
+      });
+      const payload = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(payload?.error || (english ? 'Decision could not be recorded.' : 'No se pudo registrar la decisión.'));
+      setDecisionMessage((order.workOrderNumber || 'OT') + (requiresMaterials ? (english ? ': materials required.' : ': requiere materiales.') : (english ? ': no materials required.' : ': no requiere materiales.')));
+      await mutate();
+    } catch (err) {
+      setDecisionError(err instanceof Error ? err.message : (english ? 'Decision could not be recorded.' : 'No se pudo registrar la decisión.'));
+    } finally {
+      setBusyOrder(null);
+    }
+  };
 
   return (
     <section aria-label={english ? 'Work-order materials review' : 'Revisión de materiales por OT'} className="space-y-3 rounded-lg border bg-card p-4 md:p-5">
@@ -61,11 +95,13 @@ export function MaintenanceMaterialsAttention({ locale }: { locale: Locale }) {
       </div>
 
       {error ? <p role="status" className="text-sm text-destructive">{error.message}</p> : null}
+      {decisionError ? <p role="alert" className="text-sm text-destructive">{decisionError}</p> : null}
+      {decisionMessage ? <p role="status" className="text-sm">{decisionMessage}</p> : null}
       <div className="grid gap-px overflow-hidden rounded-md border bg-border sm:grid-cols-3">
         {([
           [english ? 'Active work orders' : 'OT activas revisadas', data?.activeOrdersReviewed],
-          [english ? 'With material requests' : 'Con materiales registrados', data?.requirementsRegisteredOrders],
-          [english ? 'No request recorded' : 'Sin requerimiento registrado', data?.withoutRegisteredRequirements],
+          [english ? 'Awaiting review' : 'Por revisar', data?.pendingReviewOrders],
+          [english ? 'No materials needed' : 'No requieren materiales', data?.notRequiredOrders],
         ] as const).map(([label, value]) => (
           <div key={label} className="bg-card p-3">
             <p className="text-xs text-muted-foreground">{label}</p>
@@ -86,30 +122,35 @@ export function MaintenanceMaterialsAttention({ locale }: { locale: Locale }) {
       {!error && !isLoading && data && data.reviewCandidates.length > 0 ? (
         <div className="space-y-2">
           <p className="text-sm font-medium">
-            {english ? 'First orders to review' : 'Primero, revisar si necesitan materiales'}
+            {english ? 'Orders requiring attention' : 'OT que requieren atención'} · {data.attentionOrders}
           </p>
           <div className="divide-y rounded-md border">
-            {data.reviewCandidates.map((order) => (
-              <Link
-                key={order.workOrderId}
-                href={'/dashboard/mantenimiento/ordenes-trabajo/' + order.workOrderId + '#materiales-ot'}
-                className="flex items-center justify-between gap-3 px-3 py-3 outline-none hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-              >
-                <div className="min-w-0">
-                  <p className="truncate text-sm font-medium">{order.workOrderNumber || 'OT'} · {order.title || (english ? 'Work order' : 'Sin título')}</p>
-                  <p className="text-xs text-muted-foreground">
-                    {order.priority || (english ? 'Priority not set' : 'Prioridad sin definir')}
-                    {order.scheduledDate ? ' · ' + order.scheduledDate.slice(0, 10) : ''}
-                  </p>
-                </div>
-                <ArrowRight className="h-4 w-4 shrink-0 text-muted-foreground" />
-              </Link>
+            {(expanded ? data.reviewCandidates : data.reviewCandidates.slice(0, 5)).map((order) => (
+              <div key={order.workOrderId} className="flex flex-wrap items-center justify-between gap-3 px-3 py-3">
+                <Link href={'/dashboard/mantenimiento/ordenes-trabajo/' + order.workOrderId + '#materiales-ot'}
+                  className="flex min-w-0 flex-1 items-center gap-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring">
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-medium">{order.workOrderNumber || 'OT'} · {order.title || (english ? 'Work order' : 'Sin título')}</p>
+                    <p className="text-xs text-muted-foreground">{order.priority || (english ? 'Priority not set' : 'Prioridad sin definir')}{order.scheduledDate ? ' · ' + order.scheduledDate.slice(0, 10) : ''}</p>
+                    <p className="mt-1 text-xs text-muted-foreground">{order.disposition === 'required_unplanned' ? (english ? 'Register required materials' : 'Registrar materiales requeridos') : order.disposition === 'conflict' ? (english ? 'Review contradictory declaration' : 'Revisar declaración contradictoria') : (english ? 'Awaiting materials decision' : 'Definir si requiere materiales')}</p>
+                  </div>
+                  <ArrowRight className="h-4 w-4 shrink-0 text-muted-foreground" />
+                </Link>
+                {data.canDeclareMaterials && order.disposition === 'pending_review' ? (
+                  <div className="flex flex-wrap gap-2">
+                    {!order.hasRequirements ? <Button type="button" size="sm" variant="outline" disabled={busyOrder !== null} onClick={() => void declareMaterials(order, false)}>{english ? 'No materials needed' : 'No requiere materiales'}</Button> : null}
+                    <Button type="button" size="sm" variant="outline" disabled={busyOrder !== null} onClick={() => void declareMaterials(order, true)}>{english ? 'Materials required' : 'Requiere materiales'}</Button>
+                  </div>
+                ) : null}
+              </div>
             ))}
           </div>
+          {data.reviewCandidates.length > 5 ? <Button size="sm" variant="ghost" onClick={() => setExpanded(value => !value)}>{expanded ? (english ? 'Show first five' : 'Mostrar primeras cinco') : (english ? 'View all' : 'Ver todas') + ' (' + data.reviewCandidates.length + ')'}</Button> : null}
         </div>
-      ) : !error && !isLoading && data && data.activeOrdersReviewed === 0 ? (
+      ) : !error && !isLoading && data && data.attentionOrders === 0 && !data.partial ? (
         <p className="text-sm text-muted-foreground">{english ? 'No active work orders to review.' : 'No hay OT activas pendientes de revisión.'}</p>
       ) : null}
+      {!error && !isLoading && data && data.activeOrdersReviewed > 0 && !data.canDeclareMaterials ? <p className="text-xs text-muted-foreground">{english ? 'Read-only for your current maintenance role.' : 'Consulta: tu rol actual no permite registrar esta decisión.'}</p> : null}
       <p className="text-xs text-muted-foreground">
         {english
           ? 'No request is not a shortage. Only physically verified materials may be issued; recording a requirement does not change stock.'

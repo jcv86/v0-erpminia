@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { readCompletePayables, partitionPayablesQuality, payableCurrency } from './payables-quality.mjs';
 
 type CountResult = { count: number | null; error: { message: string } | null };
 
@@ -34,6 +35,8 @@ async function latestTimestamp(
 }
 
 type PayableRow = {
+  id: string;
+  quality_status: string | null;
   external_id: string | null;
   supplier_external_id: string | null;
   document_number: string | null;
@@ -44,26 +47,17 @@ type PayableRow = {
   status: string | null;
 };
 
-async function loadOpenPayables(db: SupabaseClient, organizationId: string) {
-  const pageSize = 500;
-  const maxRows = 5000;
-  const rows: PayableRow[] = [];
-
-  for (let from = 0; from < maxRows; from += pageSize) {
-    const to = Math.min(from + pageSize - 1, maxRows - 1);
+async function loadOpenPayables(db: SupabaseClient, organizationId: string): Promise<PayableRow[]> {
+  return readCompletePayables(async (from, to) => {
     const result = await db
-      .from('laudus_accounts_payable_service_v1')
-      .select('external_id,supplier_external_id,document_number,issued_date,due_date,outstanding_amount,currency_code,status')
+      .from('laudus_accounts_payable_quality_v1')
+      .select('id,quality_status,external_id,supplier_external_id,document_number,issued_date,due_date,outstanding_amount,currency_code,status', { count: 'exact' })
       .eq('organization_id', organizationId)
       .gt('outstanding_amount', 0)
+      .order('id', { ascending: true })
       .range(from, to);
-    if (result.error) throw new Error(result.error.message);
-    const page = (result.data || []) as PayableRow[];
-    rows.push(...page);
-    if (page.length < pageSize) break;
-  }
-
-  return rows;
+    return { count: result.count, data: result.data as PayableRow[] | null, error: result.error };
+  });
 }
 
 function santiagoDateKey(value: Date | string | number) {
@@ -140,11 +134,7 @@ export async function loadLaudusFinanceControl(
     latestCreditNotesSync,
     latestCostCentersSync,
     pendingPaymentRows,
-    openPayables,
-    overduePayables,
-    dueSoonPayables,
-    oldestOpenPayableRows,
-    openPayableRows,
+    sourceOpenPayableRows,
   ] = await Promise.all([
     count(db.from('laudus_purchase_payments_service_v1').select('id', { count: 'exact', head: true }).eq('organization_id', organizationId)),
     count(db.from('laudus_purchase_payments_service_v1').select('id', { count: 'exact', head: true }).eq('organization_id', organizationId).eq('deposited', true)),
@@ -177,47 +167,29 @@ export async function loadLaudusFinanceControl(
       .or('deposited.is.false,deposited.is.null')
       .order('issued_date', { ascending: false })
       .limit(5),
-    count(
-      db
-        .from('laudus_accounts_payable_service_v1')
-        .select('id', { count: 'exact', head: true })
-        .eq('organization_id', organizationId)
-        .gt('outstanding_amount', 0),
-    ),
-    count(
-      db
-        .from('laudus_accounts_payable_service_v1')
-        .select('id', { count: 'exact', head: true })
-        .eq('organization_id', organizationId)
-        .gt('outstanding_amount', 0)
-        .lt('due_date', todayKey),
-    ),
-    count(
-      db
-        .from('laudus_accounts_payable_service_v1')
-        .select('id', { count: 'exact', head: true })
-        .eq('organization_id', organizationId)
-        .gt('outstanding_amount', 0)
-        .gte('due_date', todayKey)
-        .lt('due_date', sevenDaysFromTodayKey),
-    ),
-    db
-      .from('laudus_accounts_payable_service_v1')
-      .select('external_id,supplier_external_id,document_number,issued_date,due_date,outstanding_amount,currency_code,status')
-      .eq('organization_id', organizationId)
-      .gt('outstanding_amount', 0)
-      .order('due_date', { ascending: true, nullsFirst: false })
-      .limit(5),
     loadOpenPayables(db, organizationId),
   ]);
 
   if (creditNoteRows.error) throw new Error(creditNoteRows.error.message);
   if (latestAccounting.error) throw new Error(latestAccounting.error.message);
   if (pendingPaymentRows.error) throw new Error(pendingPaymentRows.error.message);
-  if (oldestOpenPayableRows.error) throw new Error(oldestOpenPayableRows.error.message);
+  const quality = partitionPayablesQuality(sourceOpenPayableRows);
+  const openPayableRows: PayableRow[] = quality.verified;
+  const openPayables = openPayableRows.length;
+  const overduePayables = openPayableRows.filter(row => {
+    const due = sourceDateKey(row.due_date);
+    return due !== null && due < todayKey;
+  }).length;
+  const dueSoonPayables = openPayableRows.filter(row => {
+    const due = sourceDateKey(row.due_date);
+    return due !== null && due >= todayKey && due < sevenDaysFromTodayKey;
+  }).length;
+  const oldestOpenPayableRows = [...openPayableRows].sort((a, b) =>
+    (sourceDateKey(a.due_date) || '9999-12-31').localeCompare(sourceDateKey(b.due_date) || '9999-12-31') || a.id.localeCompare(b.id)
+  ).slice(0, 5);
 
   const supplierIds = Array.from(
-    new Set((oldestOpenPayableRows.data || []).map((row: any) => String(row.supplier_external_id || '')).filter(Boolean)),
+    new Set(oldestOpenPayableRows.map((row) => String(row.supplier_external_id || '')).filter(Boolean)),
   );
   const supplierLookup = supplierIds.length
     ? await db
@@ -240,7 +212,7 @@ export async function loadLaudusFinanceControl(
   );
 
   const todayEpochDay = dateKeyToEpochDay(todayKey);
-  const clpPayables = openPayableRows.filter((row) => !row.currency_code || row.currency_code === 'CLP');
+  const clpPayables = openPayableRows.filter((row) => payableCurrency(row.currency_code) === 'CLP');
   const openAmountClp = clpPayables.reduce((sum, row) => sum + Number(row.outstanding_amount || 0), 0);
   const overdueAmountClp = clpPayables.reduce((sum, row) => {
     const dueKey = sourceDateKey(row.due_date);
@@ -427,8 +399,19 @@ export async function loadLaudusFinanceControl(
       severeAgingSharePct,
       topSupplierSharePct,
       historicalTrendAvailable: false,
+      qualityGate: {
+        includedStatus: 'verificado',
+        sourceOpenItems: quality.sourceOpenItems,
+        excludedOpenItems: quality.excludedOpenItems,
+        excludedClpItems: quality.excludedClpItems,
+        excludedOpenAmountClp: quality.excludedOpenAmountClp,
+        excludedUnknownCurrencyItems: quality.excludedUnknownCurrencyItems,
+        excludedOtherCurrencyItems: quality.excludedOtherCurrencyItems,
+        verifiedNonClpItems: quality.verifiedNonClpItems,
+        semantics: 'invalid or incomplete Laudus payables are excluded from executive exposure until reviewed',
+      },
       latestSync: latestPayablesSync,
-      oldestOpenItems: (oldestOpenPayableRows.data || []).map((row: any) => ({
+      oldestOpenItems: oldestOpenPayableRows.map((row) => ({
         externalId: String(row.external_id || ''),
         supplierName: supplierByExternalId.get(String(row.supplier_external_id || '')) || 'Proveedor Laudus',
         documentNumber: row.document_number ? String(row.document_number) : null,

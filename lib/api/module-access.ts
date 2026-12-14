@@ -43,6 +43,7 @@ export const MODULE_KEYS = {
   PROD_SONDAJE_EXPLORACION: 'prod_sondaje_exploracion',
   PROD_SONDAJE_PRODUCCION: 'prod_sondaje_produccion',
   PROD_TELEMETRIA: 'prod_telemetria',
+  GERENCIA_GANTT_ACCEPTANCE: 'gerencia_gantt_acceptance',
   CORE_ALERTAS: 'core_alertas',
   CORE_CENTROS_COSTOS: 'core_centros_costos',
   CORE_DESEMPENO: 'core_desempeno',
