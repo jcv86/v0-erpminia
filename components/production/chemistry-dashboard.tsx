@@ -6,6 +6,7 @@ import { AlertTriangle, Beaker, CheckCircle2, Link2, Microscope } from 'lucide-r
 import { Button } from '@/components/ui/button';
 import { PageHeader, PageHeaderContent, PageHeaderDescription, PageHeaderEyebrow, PageHeaderTitle } from '@/components/ui/page-header';
 import { StatePanel } from '@/components/ui/state-panel';
+import { PlantReportReview } from '@/components/production/plant-report-review';
 
 type Range={min:number;max:number;avg:number};
 type Pending={plantShiftId:string;operationDate:string;shiftCode:string|null;state:string;sourceFile:string|null;sourceRow:number|null};
@@ -50,6 +51,7 @@ export function ChemistryDashboard(){
     </section>
 
     {view==='process'?<>
+      <PlantReportReview scope="chemistry"/>
       <section className="rounded-lg border bg-muted/20 px-4 py-3 text-sm"><p className="font-medium">Química controla la evidencia analítica</p><p className="mt-1 text-muted-foreground">Ley cabeza, recuperación, fino Cu y plan vs ejecución se consolidan en Planta / Metalurgia. Aquí se controla cobertura de ensayos, faltantes, validación y procedencia de resultados.</p></section>
 
       <section className="grid gap-px overflow-hidden rounded-lg border bg-border sm:grid-cols-2 xl:grid-cols-4" aria-label="Control analítico de proceso">{cards.map(c=>{const Icon=c.icon;return <div key={c.label} className="bg-card px-5 py-4"><div className="flex items-center justify-between gap-3"><p className="text-xs text-muted-foreground">{c.label}</p><Icon className="h-4 w-4 text-muted-foreground"/></div><p className="mt-2 text-2xl font-semibold tracking-tight">{isLoading?'—':c.value}</p><p className="mt-1 text-xs text-muted-foreground">{c.detail}</p></div>})}</section>

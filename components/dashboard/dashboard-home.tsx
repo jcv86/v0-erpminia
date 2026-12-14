@@ -2,6 +2,9 @@
 
 import Link from 'next/link';
 import useSWR from 'swr';
+import { useModuleAccess } from '@/hooks/use-module-access';
+import { isWarehouseChief } from '@/lib/bodega/warehouse-workspace.mjs';
+import { WarehouseToday } from '@/components/bodega/warehouse-workspace';
 import { useState } from 'react';
 import { AlertTriangle, ArrowRight, CheckCircle2, Drill, Factory, Gauge, Inbox, Wrench } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
@@ -18,7 +21,11 @@ import { StatePanel } from '@/components/ui/state-panel';
 import { HomeDecisionPriorities } from '@/components/dashboard/home-decision-priorities';
 import type { Dictionary, Locale } from '@/lib/i18n/dictionaries';
 import { PERSONA_DASHBOARDS, resolvePersonaDashboard } from '@/lib/dashboard/persona-dashboard';
+import { MiningPlanningHome } from '@/components/dashboard/mining-planning-home';
+import { resolveMiningPlanningRole } from '@/lib/dashboard/mining-planning-home.mjs';
 import { LaudusFinanceStatusStrip } from '@/components/integrations/laudus-finance-status-strip';
+import { WhatsappOperationalUpdates } from '@/components/production/whatsapp-operational-updates';
+import { resolveMaintenanceViewerMode } from '@/lib/maintenance/viewer-mode';
 
 type RoleTask = {
   task_key: string;
@@ -29,6 +36,7 @@ type RoleTask = {
   responsibility: 'owner' | 'support' | 'escalation';
   module_route: string;
   urgency_label?: string | null;
+  role_action?: string | null;
 };
 
 type InboxSummary = { total: number; owners: number; support: number; escalations: number; critical: number; overdue: number; backlog: number };
@@ -37,6 +45,7 @@ type InboxPayload = {
   summary?: InboxSummary;
   tasks?: RoleTask[];
   coverageAvailable?: boolean;
+  degraded?: boolean;
 };
 
 type ProductionOverview = {
@@ -95,7 +104,7 @@ function normalize(value: string | null | undefined) {
 
 function resolveMode(cargoName: string | null | undefined): HomeMode {
   const cargo = normalize(cargoName);
-  if (/jefe ing.*pla mina|jefe.*ingenier.*planific/.test(cargo)) return 'engineering';
+  if (/jefe ing.*pla mina|jefe.*ingenier.*planific|jefe ingenieria y proyectos/.test(cargo)) return 'engineering';
   if (cargo === 'jefe de planificacion') return 'maintenance';
   if (/jefe mina peumo|jefe mina don jaime/.test(cargo)) return 'mine';
   if (/todos los cargos|gerenc|director|administrador|admin|jefatura general/.test(cargo)) return 'management';
@@ -214,12 +223,14 @@ function configFor(
     modeCfg.shortcuts.map((item) => ({ label: item.label, href: SHORTCUT_HREFS[item.key] ?? '/dashboard', detail: item.detail }));
 
   if (mode === 'engineering') {
+    const isProjectsRole = normalize(inbox?.profile?.cargoName) === 'jefe ingenieria y proyectos';
     return {
-      eyebrow: 'INGENIERÍA Y PLANIFICACIÓN',
-      title: 'Planificación minera',
-      description: 'Revisa el avance, las restricciones y las decisiones pendientes. Los datos sin verificar no se presentan como cumplimiento.',
+      eyebrow: isProjectsRole ? 'INGENIERÍA Y PROYECTOS' : 'INGENIERÍA Y PLANIFICACIÓN',
+      title: isProjectsRole ? 'Ingeniería y Proyectos' : 'Planificación minera',
+      description: isProjectsRole ? 'Consulta proyectos, solicitudes y dependencias entre departamentos. El inventario y las aprobaciones todavía requieren validación.' : 'Revisa el avance, las restricciones y las decisiones pendientes. Los datos sin verificar no se presentan como cumplimiento.',
       metrics: [],
       shortcuts: [
+        { label: 'Ingeniería y Proyectos', href: '/dashboard/ingenieria/proyectos', detail: 'Consulta la cartera y el circuito de solicitudes pendiente de validación.' },
         { label: 'Topografía y plan', href: '/dashboard/produccion/topografia', detail: 'Revisa vigencia del plan, objetivos y evidencia disponible.' },
         { label: 'Tareas del cargo', href: '/dashboard/acciones', detail: 'Revisa responsabilidades y escalaciones registradas.' },
       ],
@@ -334,10 +345,25 @@ function configFor(
 }
 
 export function DashboardHome({ locale, dictionary }: { locale: Locale; dictionary: Dictionary }) {
+  const moduleAccess = useModuleAccess();
+  const {ready, cargoName, canView, error} = moduleAccess;
+  if (error) return <StatePanel tone="error" title="No se pudieron verificar tus permisos" />;
+  if (!ready) return <StatePanel tone="loading" title="Cargando tu espacio de trabajo" />;
+  if (canView('bodega_inventario') && isWarehouseChief(cargoName)) return <WarehouseToday />;
+  const miningRole = resolveMiningPlanningRole(cargoName);
+  if (miningRole) return <MiningPlanningHome role={miningRole} access={moduleAccess} />;
+  const maintenanceMode=resolveMaintenanceViewerMode(cargoName);
+  const showRecovery=canView('mant_operaciones')&&moduleAccess.role!=='tecnico'&&
+    (moduleAccess.isAdmin||['leadership','planning','oversight'].includes(maintenanceMode));
+  return <GeneralDashboardHome locale={locale} dictionary={dictionary} showRecovery={showRecovery} />;
+}
+
+function GeneralDashboardHome({ locale, dictionary, showRecovery }: { locale: Locale; dictionary: Dictionary; showRecovery: boolean }) {
   const t = dictionary.app.home;
   const inbox = useSWR<InboxPayload>('/api/actions/inbox', fetcher, { refreshInterval: 60000, revalidateOnFocus: false });
   const mode = resolveMode(inbox.data?.profile?.cargoName);
-  const personaKey = resolvePersonaDashboard(inbox.data?.profile?.cargoName);
+  const resolvedPersona = resolvePersonaDashboard(inbox.data?.profile?.cargoName);
+  const personaKey = resolvedPersona === 'mining_planning_lead' || resolvedPersona === 'mining_planning_support' ? null : resolvedPersona;
   const persona = personaKey ? PERSONA_DASHBOARDS[personaKey] : null;
   const [moreOpen, setMoreOpen] = useState(false);
   // Area-scoped cargos should not read unrelated global operational summaries.
@@ -348,9 +374,9 @@ export function DashboardHome({ locale, dictionary }: { locale: Locale; dictiona
   const config = personaKey
     ? configForPersona(personaKey, inbox.data)
     : configFor(mode, production.data, maintenance.data, inbox.data, t, locale);
-  const tasks = (inbox.data?.tasks || []).slice(0, 5);
+  const tasks = (inbox.data?.tasks || []).filter(task => task.responsibility === 'owner' || task.responsibility === 'escalation').slice(0, 3);
   const loading = inbox.isLoading;
-  const inboxUnavailable = Boolean(inbox.error) || (!loading && !inbox.data);
+  const inboxUnavailable = Boolean(inbox.error) || Boolean(inbox.data?.degraded) || (!loading && !inbox.data);
 
   return (
     <div className="space-y-6">
@@ -361,20 +387,16 @@ export function DashboardHome({ locale, dictionary }: { locale: Locale; dictiona
           <PageHeaderDescription>
             {persona
               ? `${inbox.data?.profile?.name ? `${inbox.data.profile.name} · ` : ''}${persona.description}`
-              : 'Revisa lo que requiere tu atención. Los indicadores y accesos adicionales están en Ver más.'}
+              : 'Revisa tus pendientes. Los accesos de tu área y los indicadores están debajo.'}
           </PageHeaderDescription>
         </PageHeaderContent>
         <PageHeaderActions>
-          {persona ? <Button asChild><Link href={persona.primaryAction.href}><ArrowRight className="h-4 w-4" />{persona.primaryAction.label}</Link></Button> : null}
-          <Button asChild variant={persona ? 'outline' : 'default'}><Link href="/dashboard/acciones"><Inbox className="h-4 w-4" />{t.actions}</Link></Button>
+          <Button asChild><Link href="/dashboard/acciones" prefetch={false}><Inbox className="h-4 w-4" />{t.actions}</Link></Button>
         </PageHeaderActions>
       </PageHeader>
 
       {inboxUnavailable ? <StatePanel tone="warning" title={t.roleUnresolvedTitle} description={t.roleUnresolvedDescription} /> : null}
 
-      {personaKey && !inboxUnavailable ? <PersonaSummaryStrip personaKey={personaKey} summary={inbox.data?.summary} loading={loading} coverageAvailable={inbox.data?.coverageAvailable} /> : null}
-
-      {personaKey === 'daniel_finance' ? <LaudusFinanceStatusStrip compact /> : null}
 
       <section className="space-y-3">
         <div className="flex items-end justify-between gap-4">
@@ -388,14 +410,30 @@ export function DashboardHome({ locale, dictionary }: { locale: Locale; dictiona
         {loading ? <StatePanel tone="loading" title={t.loadingTitle} />
           : inboxUnavailable ? <StatePanel tone="warning" title={t.workUnavailableTitle} description={t.workUnavailableDescription} />
           : tasks.length === 0 ? <div className="flex items-center gap-3 rounded-lg border px-4 py-4">{mode==='engineering'?<AlertTriangle className="h-5 w-5 text-muted-foreground" />:<CheckCircle2 className="h-5 w-5 text-muted-foreground" />}<div><p className="text-sm font-medium">{mode==='engineering'?'Sin tareas registradas en Ingeniería':t.emptyTitle}</p><p className="text-xs text-muted-foreground">{mode==='engineering'?'La bandeja vacía no acredita cumplimiento del plan ni ausencia de brechas técnicas. Consulta Topografía.':t.emptyDescription}</p></div></div>
-          : <div className="overflow-hidden rounded-lg border bg-card">{tasks.map((task) => <Link key={task.task_key} href={task.module_route || '/dashboard/acciones'} className="group flex items-center gap-4 border-b px-4 py-3 last:border-0 hover:bg-muted/30"><AlertTriangle className="h-4 w-4 shrink-0 text-muted-foreground" /><div className="min-w-0 flex-1"><div className="flex items-center gap-2"><p className="truncate text-sm font-medium">{task.title}</p>{task.severity === 'critical' ? <Badge variant="destructive">{t.criticalBadge}</Badge> : null}</div><p className="truncate text-xs text-muted-foreground">{task.evidence_summary || task.urgency_label || task.domain}</p></div><ArrowRight className="h-4 w-4 text-muted-foreground transition-transform group-hover:translate-x-1" /></Link>)}</div>}
+          : <div className="overflow-hidden rounded-lg border bg-card">{tasks.map((task) => <Link key={task.task_key} href={task.module_route || '/dashboard/acciones'} className="group flex items-center gap-4 border-b px-4 py-3 last:border-0 hover:bg-muted/30"><AlertTriangle className="h-4 w-4 shrink-0 text-muted-foreground" /><div className="min-w-0 flex-1"><div className="flex items-center gap-2"><p className="truncate text-sm font-medium">{task.title}</p>{task.severity === 'critical' ? <Badge variant="destructive">{t.criticalBadge}</Badge> : null}</div><p className="text-xs leading-relaxed text-muted-foreground">{task.role_action || task.evidence_summary || task.urgency_label || task.domain}</p></div><ArrowRight className="h-4 w-4 text-muted-foreground transition-transform group-hover:translate-x-1" /></Link>)}</div>}
       </section>
 
+      {showRecovery?<WhatsappOperationalUpdates mode="maintenance" variant="work"/>:null}
+      {persona ? <section className="max-w-3xl rounded-lg border bg-card">
+        <Link href={persona.primaryAction.href} prefetch={false} className="flex items-center gap-3 px-4 py-4 hover:bg-muted/30 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"><span className="min-w-0 flex-1"><span className="block text-sm font-medium">{persona.primaryAction.label}</span><span className="mt-1 block text-xs text-muted-foreground">Mi área</span></span><ArrowRight className="h-4 w-4 shrink-0 text-muted-foreground"/></Link>
+      </section> : null}
+      <details className="group rounded-lg border bg-card">
+        <summary className="cursor-pointer select-none px-4 py-3 text-sm font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2">Accesos de mi área</summary>
+        <div className="divide-y border-t">
+          {config.shortcuts.map((item) => {
+            if (persona?.primaryAction.href===item.href || item.href==='/dashboard/acciones') return null;
+            const Icon = item.href.includes('mantenimiento') ? Wrench : item.href.includes('sondaje') ? Drill : item.href.includes('produccion') ? Factory : Gauge;
+            return <Link key={item.href} href={item.href} prefetch={false} className="flex items-center gap-3 px-4 py-3 hover:bg-muted/30 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"><Icon className="h-4 w-4 shrink-0 text-muted-foreground"/><div className="min-w-0 flex-1"><p className="text-sm font-medium">{item.label}</p><p className="mt-1 text-xs text-muted-foreground">{item.detail}</p></div><ArrowRight className="h-4 w-4 shrink-0 text-muted-foreground"/></Link>;
+          })}
+        </div>
+      </details>
       <details className="group rounded-lg border bg-card" data-testid="dashboard-more-details" onToggle={(event) => setMoreOpen(event.currentTarget.open)}>
         <summary className="cursor-pointer select-none px-4 py-3 text-sm font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2">
-          Ver más · Indicadores y accesos
+          Ver más · Indicadores
         </summary>
         <div className="space-y-6 border-t p-4">
+          {personaKey && !inboxUnavailable ? <PersonaSummaryStrip personaKey={personaKey} summary={inbox.data?.summary} loading={loading} coverageAvailable={inbox.data?.coverageAvailable} /> : null}
+          {personaKey === 'daniel_finance' ? <LaudusFinanceStatusStrip compact /> : null}
           <div>
             <h2 className="text-base font-semibold">{config.title}</h2>
             <p className="mt-1 text-sm text-muted-foreground">{config.description}</p>
@@ -412,15 +450,6 @@ export function DashboardHome({ locale, dictionary }: { locale: Locale; dictiona
 
       {mode === 'management' && !personaKey ? <HomeDecisionPriorities dictionary={dictionary} locale={locale} /> : null}
 
-      <section className="space-y-3">
-        <div><h2 className="text-lg font-semibold">{t.shortcutsTitle}</h2><p className="text-sm text-muted-foreground">{t.shortcutsSubtitle}</p></div>
-        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-          {config.shortcuts.map((item) => {
-            const Icon = item.href.includes('mantenimiento') ? Wrench : item.href.includes('sondaje') ? Drill : item.href.includes('produccion') ? Factory : Gauge;
-            return <Link key={item.href} href={item.href} className="group rounded-lg border bg-card p-4 hover:bg-muted/30"><div className="flex items-start gap-3"><div className="flex size-9 shrink-0 items-center justify-center rounded-md border bg-background"><Icon className="h-4 w-4" /></div><div className="min-w-0 flex-1"><p className="text-sm font-medium">{item.label}</p><p className="mt-1 text-xs leading-5 text-muted-foreground">{item.detail}</p></div><ArrowRight className="mt-1 h-4 w-4 text-muted-foreground transition-transform group-hover:translate-x-1" /></div></Link>;
-          })}
-        </div>
-      </section>
         </div>
       </details>
     </div>

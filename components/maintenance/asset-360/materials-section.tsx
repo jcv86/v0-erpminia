@@ -5,6 +5,7 @@
 import { ChevronDown } from 'lucide-react';
 import { date, money, number } from './format';
 import { SectionSummary } from './primitives';
+import type { AssetInstallationEvidence } from '@/lib/maintenance/asset-installation-evidence';
 
 export type Asset360PartsRow = {
   id: string;
@@ -36,11 +37,13 @@ export function Asset360MaterialsSection({
   hasMaterialEvidence,
   pendingParts,
   installedParts,
+  installationEvidence,
   latestPlanPartsStatus,
 }: {
   hasMaterialEvidence: boolean;
   pendingParts: Asset360PartsRow[];
   installedParts: Asset360PartsRow[];
+  installationEvidence?: AssetInstallationEvidence;
   latestPlanPartsStatus?: string | null;
 }) {
   if (!hasMaterialEvidence) return null;
@@ -53,7 +56,9 @@ export function Asset360MaterialsSection({
           ? `${pendingParts.length} pendientes`
           : installedParts.length > 0
             ? `${installedParts.length} instalados`
-            : 'Sin repuestos vinculados'}
+            : installationEvidence?.rows.length
+              ? `${installationEvidence.rows.length} instalaciones declaradas`
+              : 'Sin repuestos vinculados'}
       />
       <div className="border-t border-border">
         <div className="p-4">
@@ -93,6 +98,24 @@ export function Asset360MaterialsSection({
             <p className="mt-3 text-sm text-muted-foreground">No hay materiales pendientes asociados al equipo.</p>
           )}
         </div>
+
+        {installationEvidence?.state === 'unavailable' ? <p className="border-t border-border p-4 text-sm text-muted-foreground">No se pudo verificar el historial de instalaciones declaradas.</p> : null}
+        {installationEvidence?.rows.length ? (
+          <details className="group border-t border-border px-4 py-4">
+            <summary className="cursor-pointer text-sm font-medium">Confirmaciones de supervisión ({installationEvidence.rows.length})</summary>
+            <p className="mt-2 text-xs text-muted-foreground">Evidencia de instalación; no sumar a las cantidades de movimientos nativos ni descontar existencias nuevamente.</p>
+            <div className="mt-3 divide-y divide-border">
+              {installationEvidence.rows.map(row => <div key={row.id} className="flex items-start justify-between gap-3 py-3">
+                <div className="min-w-0">
+                  <p className="text-sm font-medium">{row.productName || row.productCode || 'Material sin nombre'}</p>
+                  <p className="mt-1 text-xs text-muted-foreground">{row.workOrderNumber || 'OT sin folio'} · {date(row.confirmedAt)}</p>
+                  <p className="mt-1 text-xs text-muted-foreground">{row.historicalLaudusConsumption ? 'Consumo histórico considerado en Laudus' : row.reconciliationStatus === 'reconciled' ? 'Conciliación registrada' : 'Declarado por supervisión · conciliación pendiente'}</p>
+                </div>
+                <p className="shrink-0 text-sm font-medium">{number(row.installedQuantity, 6)} {row.unit || ''}</p>
+              </div>)}
+            </div>
+          </details>
+        ) : null}
 
         {installedParts.length > 0 ? (
           <details className="group border-t border-border px-4 py-4">

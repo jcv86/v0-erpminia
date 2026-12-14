@@ -22,7 +22,9 @@ test('only assigned mechanic can declare and close OT fluid data', () => {
 test('fluid declaration is mandatory before close and becomes stale if fluid records change', () => {
   assert.match(closeRoute, /fluid_closure_declared/);
   assert.match(closeRoute, /mecánico asignado debe confirmar los aceites\/fluidos/);
-  assert.match(closeRoute, /currentUsageCount !== declaredUsageCount/);
+  assert.match(closeRoute, /isFluidClosureDeclarationCurrent/);
+  assert.match(closeQueue, /isFluidClosureDeclarationCurrent/);
+  assert.match(closeQueue, /fluid_closure_reconfirmation_required/);
   assert.match(closeQueue, /record_fluid_closure/);
   assert.match(closeQueue, /ready_to_close: Boolean\(row\.ready_to_close\) && hasFluidClosureDeclaration/);
 });
@@ -61,7 +63,7 @@ test('oil quantity is requested only when mechanic confirms fluid use', () => {
 
 
 test('assigned mechanic fluid routes bypass only the coarse maintenance role gate', () => {
-  assert.match(organizationContext, /timer\|close\|evidence\|standard-plan\|offline-notes\|fluids/);
+  assert.match(organizationContext, /timer\|switch\|close\|evidence\|standard-plan\|offline-notes\|fluids/);
   assert.match(organizationContext, /fluids\\\/closure/);
   assert.match(closureRoute, /requireAssignedMaintenanceExecution/);
   assert.match(closureRoute, /if \(!assigned\.ok\) return assigned\.response/);

@@ -105,7 +105,9 @@ test('protected read routes preserve tenant boundaries and do not modify certifi
  assert.match(evidence,/groupPermittedForMode\(group,mode\)/);
  assert.match(evidence,/createSignedUrl\(file\.storage_path,120\)/);
  assert.match(ui,/Última novedad:/);
- assert.match(ui,/Video(s)? del turno sin actividad específica confirmada/);
+ assert.match(ui,/Ver respaldo de mensajería/);
+ assert.match(api,/updates:detail\?projected\.updates:\[\]/);
+ assert.match(api,/detail&&!canViewEvidence/);
  for(const src of [api,evidence]) {
    assert.doesNotMatch(src,/\.insert\(|\.upsert\(|\.update\(|\.delete\(/);
    assert.doesNotMatch(src,/maintenance_work_orders|production_plant_shifts/);
@@ -133,10 +135,10 @@ test('operational sections surface the matching WhatsApp feed before domain deta
    transportUi.indexOf('Resumen de transporte'));
  assert.ok(plantUi.indexOf('<WhatsappOperationalUpdates mode="plant"/>')<
    plantUi.indexOf('<PlantSourceCutoff/>'));
- assert.match(feedUi,/refreshInterval:60000/);
+ assert.match(feedUi,/refreshInterval:300000/);
  assert.match(feedUi,/refreshWhenHidden:false/);
  assert.match(feedUi,/revalidateOnReconnect:true/);
- assert.match(feedUi,/actualización automática cada 60 s/);
+ assert.match(feedUi,/Información reportada; no certifica la ejecución/);
 });
 
 test('long shift reports preserve content and label videos as evidence of the whole report',()=>{
@@ -150,8 +152,9 @@ test('long shift reports preserve content and label videos as evidence of the wh
 });
 
 
-test('long messages stay compact on the first screen',()=>{
+test('daily panel uses aggregates and does not render source messages or attachments',()=>{
  const ui=file('components/production/whatsapp-operational-updates.tsx');
- assert.match(ui,/item\.text\.length>220/);
- assert.match(ui,/item\.text\.slice\(0,150\)/);
+ assert.match(ui,/dailySummary/);
+ assert.match(ui,/Ver más/);
+ assert.doesNotMatch(ui,/item\.text|sourceEvidence|unassignedVideos|sourceMessageId/);
 });

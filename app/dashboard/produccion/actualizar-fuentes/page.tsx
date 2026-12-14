@@ -41,9 +41,10 @@ export default function ProductionFreshnessWorkspace() {
   const watch = data?.policy.freshnessWatchDays ?? 7;
   const critical = data?.policy.freshnessCriticalDays ?? 14;
   const sources = [
-    { key: 'transport', name: 'Transporte', prefix: 'Transporte', href: '/dashboard/produccion/importacion-maestra', action: 'Actualizar con master canónico' },
-    { key: 'plant', name: 'Planta', prefix: 'Planta', href: '/dashboard/produccion/importacion-maestra', action: 'Actualizar con master canónico' },
-    { key: 'drilling', name: 'Sondaje', prefix: 'Sondaje', href: '/dashboard/produccion/sondaje/produccion', action: 'Revisar fuente de Sondaje' },
+    { key: 'extraction', name: 'Extracción', prefix: 'Extracción', href: '/dashboard/produccion/actualizar-fuentes/extraccion', action: 'Cargar o validar estadística', description: 'La vista previa verifica el corte, el SHA-256 y los tonelajes del XLSX original.' },
+    { key: 'transport', name: 'Transporte', prefix: 'Transporte', href: '/dashboard/produccion/importacion-maestra', action: 'Actualizar con master canónico', description: 'El master canónico valida SHA-256, linaje y conteos antes de materializar Transporte y Planta.' },
+    { key: 'plant', name: 'Planta', prefix: 'Planta', href: '/dashboard/produccion/importacion-maestra', action: 'Actualizar con master canónico', description: 'El master canónico valida SHA-256, linaje y conteos antes de materializar Transporte y Planta.' },
+    { key: 'drilling', name: 'Sondaje', prefix: 'Sondaje', href: '/dashboard/produccion/sondaje/produccion', action: 'Revisar fuente de Sondaje', description: 'El master histórico Motil no contiene Sondaje. Esta fuente debe actualizarse por su flujo propio.' },
   ].map((source) => {
     const metric = production?.metrics.find((item) => item.label.startsWith(source.prefix));
     const status = statusFromAge(metric?.ageDays, watch, critical);
@@ -55,7 +56,7 @@ export default function ProductionFreshnessWorkspace() {
       <div>
         <p className="text-sm font-medium text-muted-foreground">Producción · Data Health</p>
         <h1 className="mt-1 text-3xl font-semibold tracking-tight">Actualizar fuentes operacionales</h1>
-        <p className="mt-2 max-w-3xl text-sm text-muted-foreground">Separa la deuda de frescura por fuente. Transporte y Planta comparten el master canónico; Sondaje mantiene su propia fuente y no se actualiza desde ese archivo.</p>
+        <p className="mt-2 max-w-3xl text-sm text-muted-foreground">Extracción y Sondaje tienen fuentes propias. Transporte y Planta comparten el master canónico.</p>
       </div>
       <div className="flex gap-2"><Button asChild variant="outline"><Link href="/dashboard/calidad-datos/salud?domain=production&issue=freshness">Data Health</Link></Button><Button variant="outline" onClick={() => void mutate()}><RefreshCw className="mr-2 h-4 w-4" />Actualizar estado</Button></div>
     </section>
@@ -69,7 +70,7 @@ export default function ProductionFreshnessWorkspace() {
           <CardHeader className="pb-3"><div className="flex items-start justify-between gap-3"><CardTitle className="flex items-center gap-2 text-base"><DatabaseZap className="h-4 w-4" />{source.name}</CardTitle><Badge variant={source.status === 'critical' ? 'destructive' : 'outline'}>{labels[source.status]}</Badge></div></CardHeader>
           <CardContent className="space-y-4">
             <div><p className="text-xs text-muted-foreground">Último dato canónico</p><p className="mt-1 font-medium">{dateLabel(source.metric?.value ?? null)}</p>{typeof source.metric?.ageDays === 'number' ? <p className="mt-1 flex items-center gap-1 text-xs text-muted-foreground"><Clock3 className="h-3 w-3" />{source.metric.ageDays} día{source.metric.ageDays === 1 ? '' : 's'} de antigüedad</p> : null}</div>
-            {source.key === 'drilling' ? <div className="rounded-lg border border-dashed p-3 text-xs text-muted-foreground">El master histórico Motil no contiene Sondaje. Esta fuente debe actualizarse por su flujo propio; Motil no marca frescura resuelta por abrir esta pantalla.</div> : <div className="rounded-lg border p-3 text-xs text-muted-foreground">El master canónico valida SHA-256, lineage y conteos antes de materializar Transporte y Planta.</div>}
+            <div className="rounded-lg border p-3 text-xs text-muted-foreground">{source.description}</div>
             <Button asChild className="w-full" variant={source.status === 'critical' ? 'default' : 'outline'}><Link href={source.href}>{source.action}<ArrowRight className="ml-2 h-4 w-4" /></Link></Button>
           </CardContent>
         </Card>)}
@@ -77,7 +78,7 @@ export default function ProductionFreshnessWorkspace() {
 
       <Card className="shadow-none"><CardContent className="flex gap-3 p-4 text-sm"><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0"/><div><p className="font-medium">La frescura se resuelve con evidencia nueva</p><p className="mt-1 text-muted-foreground">Abrir un módulo no modifica la fecha de la fuente. El estado cambia sólo cuando se materializan registros nuevos y Data Health vuelve a leer una fecha canónica más reciente.</p></div></CardContent></Card>
 
-      {sources.every((source) => source.status === 'healthy') ? <Card className="shadow-none"><CardContent className="flex gap-3 p-4 text-sm"><CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0"/><div><p className="font-medium">Fuentes dentro de ventana de frescura</p><p className="mt-1 text-muted-foreground">No hay una actualización de calidad prioritaria para Transporte, Planta o Sondaje.</p></div></CardContent></Card> : null}
+      {sources.every((source) => source.status === 'healthy') ? <Card className="shadow-none"><CardContent className="flex gap-3 p-4 text-sm"><CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0"/><div><p className="font-medium">Fuentes dentro de ventana de frescura</p></div></CardContent></Card> : null}
     </> : null}
   </div>;
 }

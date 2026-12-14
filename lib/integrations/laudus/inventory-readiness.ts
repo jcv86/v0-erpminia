@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 
-type CountResult = { count: number | null; error: { message: string } | null };
+type ReadError = { message: string; code?: string };
+type CountResult = { count: number | null; error: ReadError | null; status?: number };
 
 type LaudusReadinessRow = {
   enabled: boolean | null;
@@ -70,10 +71,21 @@ type LaudusReconciliationSummaryRow = {
   latest_motil_stock_update: string | null;
 };
 
-async function count(query: PromiseLike<CountResult>) {
+// Every failed read must name the exact projection and provider error code.
+// HEAD requests can return an empty error message; do not emit an empty Error
+// or expose SQL/provider details to the browser or runtime logs.
+function readinessReadError(source: string, error: ReadError, status?: number) {
+  const code = /^[A-Za-z0-9_]{1,40}$/.test(error.code ?? '') ? error.code : 'unknown';
+  const http = Number.isInteger(status) && status! >= 100 && status! <= 599 ? String(status) : 'unknown';
+  return new Error('inventory_readiness:' + source + ':code=' + code + ':http=' + http
+    + (error.message?.trim() ? ':query_failed' : ':empty_provider_error'));
+}
+
+async function count(source: string, query: PromiseLike<CountResult>) {
   const result = await query;
-  if (result.error) throw new Error(result.error.message);
-  return result.count ?? 0;
+  if (result.error) throw readinessReadError(source, result.error, result.status);
+  if (result.count === null) throw new Error('inventory_readiness:' + source + ':count_unavailable');
+  return result.count;
 }
 
 function pct(part: number, total: number) {
@@ -113,12 +125,12 @@ export async function loadLaudusInventoryReadiness(
     consumableMismatchesResult,
     authorityResult,
   ] = await Promise.all([
-    count(db.from('warehouse_stock').select('id', { count: 'exact', head: true }).eq('organization_id', organizationId)),
-    count(db.from('warehouse_stock').select('id', { count: 'exact', head: true }).eq('organization_id', organizationId).not('canonical_product_id', 'is', null)),
-    count(db.from('warehouse_stock').select('id', { count: 'exact', head: true }).eq('organization_id', organizationId).not('last_counted_date', 'is', null)),
-    count(db.from('stock_movements').select('id', { count: 'exact', head: true }).eq('organization_id', organizationId)),
-    count(db.from('canonical_inventory_current').select('id', { count: 'exact', head: true }).eq('organization_id', organizationId)),
-    count(db.from('canonical_inventory_current').select('id', { count: 'exact', head: true }).eq('organization_id', organizationId).not('warehouse_code', 'is', null).neq('warehouse_code', '')),
+    count('warehouse_stock.total', db.from('warehouse_stock').select('id', { count: 'exact', head: true }).eq('organization_id', organizationId)),
+    count('warehouse_stock.product_linked', db.from('warehouse_stock').select('id', { count: 'exact', head: true }).eq('organization_id', organizationId).not('canonical_product_id', 'is', null)),
+    count('warehouse_stock.physical_count', db.from('warehouse_stock').select('id', { count: 'exact', head: true }).eq('organization_id', organizationId).not('last_counted_date', 'is', null)),
+    count('stock_movements.total', db.from('stock_movements').select('id', { count: 'exact', head: true }).eq('organization_id', organizationId)),
+    count('canonical_inventory_current.total', db.from('canonical_inventory_current').select('id', { count: 'exact', head: true }).eq('organization_id', organizationId)),
+    count('canonical_inventory_current.warehouse', db.from('canonical_inventory_current').select('id', { count: 'exact', head: true }).eq('organization_id', organizationId).not('warehouse_code', 'is', null).neq('warehouse_code', '')),
     db
       .from('inventory_intelligence_overview_v1')
       .select('negative_stock_products')
@@ -166,14 +178,14 @@ export async function loadLaudusInventoryReadiness(
       .maybeSingle(),
   ]);
 
-  if (overviewResult.error) throw new Error(overviewResult.error.message);
-  if (latestSnapshot.error) throw new Error(latestSnapshot.error.message);
-  if (readinessResult.error) throw new Error(readinessResult.error.message);
-  if (reconciliationSummaryResult.error) throw new Error(reconciliationSummaryResult.error.message);
-  if (freshnessSummaryResult.error) throw new Error(freshnessSummaryResult.error.message);
-  if (negativePositionsResult.error) throw new Error(negativePositionsResult.error.message);
-  if (consumableMismatchesResult.error) throw new Error(consumableMismatchesResult.error.message);
-  if (authorityResult.error) throw new Error(authorityResult.error.message);
+  if (overviewResult.error) throw readinessReadError('inventory_intelligence_overview_v1', overviewResult.error, overviewResult.status);
+  if (latestSnapshot.error) throw readinessReadError('canonical_inventory_current.latest_snapshot', latestSnapshot.error, latestSnapshot.status);
+  if (readinessResult.error) throw readinessReadError('laudus_inventory_readiness_service_v1', readinessResult.error, readinessResult.status);
+  if (reconciliationSummaryResult.error) throw readinessReadError('laudus_inventory_reconciliation_summary_service_v1', reconciliationSummaryResult.error, reconciliationSummaryResult.status);
+  if (freshnessSummaryResult.error) throw readinessReadError('laudus_inventory_freshness_summary_service_v1', freshnessSummaryResult.error, freshnessSummaryResult.status);
+  if (negativePositionsResult.error) throw readinessReadError('laudus_negative_stock_positions_service_v1', negativePositionsResult.error, negativePositionsResult.status);
+  if (consumableMismatchesResult.error) throw readinessReadError('laudus_inventory_reconciliation_service_v1.consumable_mismatches', consumableMismatchesResult.error, consumableMismatchesResult.status);
+  if (authorityResult.error) throw readinessReadError('bodega_stock_source_authority_service_v1', authorityResult.error, authorityResult.status);
 
   const readiness = (readinessResult.data || null) as LaudusReadinessRow | null;
   const reconciliationSummary = (reconciliationSummaryResult.data || null) as LaudusReconciliationSummaryRow | null;
@@ -187,7 +199,7 @@ export async function loadLaudusInventoryReadiness(
         .eq('organization_id', organizationId)
         .in('product_external_id', negativeProductIds)
     : { data: [], error: null };
-  if (kardexError) throw new Error(kardexError.message);
+  if (kardexError) throw readinessReadError('laudus_product_kardex_latest_service_v1', kardexError);
 
   const latestKardexByProduct = new Map<string, Record<string, unknown>>();
   for (const row of kardexRows || []) {

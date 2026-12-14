@@ -44,6 +44,7 @@ export async function GET(request: NextRequest) {
 
     const [
       productionChecks,
+      extractionLatest,
       transportLatest,
       metallurgyLatest,
       drillingLatest,
@@ -69,6 +70,7 @@ export async function GET(request: NextRequest) {
       aiCoreErrors,
     ] = await Promise.all([
       productionAllowed ? context.supabase.from('production_canonical_package_quality_v1').select('status').eq('organization_id', org) : emptyRows(),
+      productionAllowed ? context.supabase.from('production_source_documents').select('period_end').eq('organization_id', org).eq('canonical_role', 'canonical').ilike('source_file', 'ESTADISTICAS DE PRODUCCION %.xlsx').not('period_end', 'is', null).order('period_end', { ascending: false }).limit(1) : emptyRows(),
       productionAllowed ? context.supabase.from('production_material_movements').select('movement_date').eq('organization_id', org).order('movement_date', { ascending: false }).limit(1) : emptyRows(),
       productionAllowed ? context.supabase.from('production_metallurgy_deterministic_v2').select('operation_date').eq('organization_id', org).order('operation_date', { ascending: false }).limit(1) : emptyRows(),
       productionAllowed ? context.supabase.from('production_drilling_source_reports').select('operation_date').eq('organization_id', org).order('operation_date', { ascending: false }).limit(1) : emptyRows(),
@@ -102,7 +104,7 @@ export async function GET(request: NextRequest) {
         : emptyRows(),
     ] as Promise<QueryResult>[]);
 
-    const failures = [productionChecks, transportLatest, metallurgyLatest, drillingLatest, drillingQueue, inventoryOverview, inventorySnapshot, workOrders, poQuality, procurementExceptions, laudusProcurementHealth, exceptionCenter, activeMaintenanceAssets, deterministicReconciliation, reviewRequiredReconciliation, rawMeterRows, meterObservations, hseDocuments, hseCommitments, hseInternalInspections, hseExternalInspections, legalCases, financePayables, aiCoreErrors]
+    const failures = [productionChecks, extractionLatest, transportLatest, metallurgyLatest, drillingLatest, drillingQueue, inventoryOverview, inventorySnapshot, workOrders, poQuality, procurementExceptions, laudusProcurementHealth, exceptionCenter, activeMaintenanceAssets, deterministicReconciliation, reviewRequiredReconciliation, rawMeterRows, meterObservations, hseDocuments, hseCommitments, hseInternalInspections, hseExternalInspections, legalCases, financePayables, aiCoreErrors]
       .map((result: QueryResult) => result.error)
       .filter(Boolean);
     if (failures.length) throw failures[0];
@@ -152,12 +154,13 @@ export async function GET(request: NextRequest) {
     }
 
     if (productionAllowed) {
+      const extractionDate = extractionLatest.data?.[0]?.period_end || null;
       const transportDate = transportLatest.data?.[0]?.movement_date || null;
       const metallurgyDate = metallurgyLatest.data?.[0]?.operation_date || null;
       const drillingDate = drillingLatest.data?.[0]?.operation_date || null;
       const prodChecks = productionChecks.data || [];
       const productionFailed = prodChecks.filter((row: any) => !['PASS', 'pass'].includes(String(row.status))).length;
-      const productionFreshness = [transportDate, metallurgyDate, drillingDate].map(daysOld);
+      const productionFreshness = [extractionDate, transportDate, metallurgyDate, drillingDate].map(daysOld);
       const productionAges = productionFreshness.filter((value): value is number => value !== null);
       const productionWorstAge = productionAges.length ? Math.max(...productionAges) : null;
       const productionMissingFreshness = productionFreshness.some((value) => value === null);
@@ -180,6 +183,7 @@ export async function GET(request: NextRequest) {
               ? 'Cobertura temporal incompleta en fuentes de Producción'
               : `${prodChecks.length}/${prodChecks.length} checks canónicos PASS`,
         metrics: [
+          { label: 'Extracción · último dato', value: extractionDate, ageDays: daysOld(extractionDate) },
           { label: 'Transporte · último dato', value: transportDate, ageDays: daysOld(transportDate) },
           { label: 'Planta · último dato', value: metallurgyDate, ageDays: daysOld(metallurgyDate) },
           { label: 'Sondaje · último dato', value: drillingDate, ageDays: daysOld(drillingDate) },

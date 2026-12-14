@@ -1,4 +1,4 @@
-export type ExecutivePortalKey = 'maintenance' | 'maintenance_equipment' | 'maintenance_fleet' | 'production' | 'sustainability' | 'warehouse' | 'administration' | 'geology' | 'drilling' | 'hr';
+export type ExecutivePortalKey = 'maintenance' | 'maintenance_equipment' | 'maintenance_fleet' | 'production' | 'mine_planning' | 'sustainability' | 'warehouse' | 'administration' | 'geology' | 'drilling' | 'hr';
 
 export type ExecutivePortalConfig = {
   key: ExecutivePortalKey;
@@ -8,6 +8,7 @@ export type ExecutivePortalConfig = {
   actionLabel: string;
   allowedRoles: string[];
   allowedCargos?: string[];
+  secondaryAction?: { label: string; path: string };
 };
 
 const portals: ExecutivePortalConfig[] = [
@@ -46,6 +47,16 @@ const portals: ExecutivePortalConfig[] = [
     actionLabel: 'Abrir producción',
     allowedRoles: ['jefe_planta', 'jefe_produccion'],
     allowedCargos: ['JEFE PLANTA', 'GERENTE OPERACIONES'],
+  },
+  {
+    key: 'mine_planning',
+    label: 'Mi área',
+    title: 'Planificación Mina',
+    areaPath: '/dashboard/produccion/topografia',
+    actionLabel: 'Abrir planificación',
+    secondaryAction: { label: 'Revisar aceptación Gantt', path: '/dashboard/gerencia/avance-gantt' },
+    allowedRoles: [],
+    allowedCargos: ['JEFE ING. PLA MINA'],
   },
   {
     key: 'sustainability',

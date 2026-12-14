@@ -4,6 +4,12 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getOrganizationContext } from '@/lib/api/organization-context';
 import { MODULE_KEYS, requireModuleAccess } from '@/lib/api/module-access';
 import { getInventoryConflictEvidence } from '@/lib/inventory-trust';
+import { loadAvailabilityReview } from '@/lib/maintenance/load-availability-review';
+import { unavailableReview } from '@/lib/maintenance/reported-availability-review.mjs';
+import { loadDailyReportSummary } from '@/lib/maintenance/daily-report-summary';
+import { projectDailyRecoveryFocus } from '@/lib/maintenance/daily-recovery-focus.mjs';
+import { resolveWorkshopHeadScope } from '@/lib/maintenance/workshop-site-scope';
+import { loadRecoveryCommitments } from '@/lib/maintenance/load-recovery-commitments';
 
 function textValue(value: unknown) {
   const valueText = String(value ?? '').trim();
@@ -63,12 +69,48 @@ function santiagoDay(offsetDays = 0) {
   }).format(new Date(Date.now() + offsetDays * 86400000));
 }
 
+async function loadStockRows<T>(
+  keys: string[],
+  read: (batch: string[]) => PromiseLike<{ data: T[] | null; error: unknown }>,
+) {
+  const requests = [];
+  const batchSize = 100;
+  for (let start = 0; start < keys.length; start += batchSize) {
+    requests.push(read(keys.slice(start, start + batchSize)));
+  }
+  const results = await Promise.all(requests);
+  return results.flatMap(result => {
+    if (result.error) throw result.error;
+    return result.data ?? [];
+  });
+}
+
 export async function GET(request: NextRequest) {
   const access = await requireModuleAccess(request, MODULE_KEYS.MANT_OPERACIONES);
   if (!access.authorized) return access.response;
 
   const context = await getOrganizationContext(request);
   if (!context.ok) return context.response;
+  if(access.organizationId!==context.organizationId||access.user?.id!==context.userId)
+    return NextResponse.json({error:'No autorizado'},{status:403});
+
+  // Same source and recovery engine as Mi trabajo. Never add organization-wide
+  // OT recovery details to the technician or unresolved workshop scope.
+  const commitmentsPromise=loadRecoveryCommitments(context,santiagoDay()).then(result=>({
+    state:result.state,date:result.date,metrics:result.metrics,unverifiedCount:result.unverifiedCount,
+    items:result.items.filter(item=>item.linkVerified===true).map(item=>({id:item.id,recovery_asset_id:item.recovery_asset_id,assetName:item.assetName,
+      assigneeName:item.assigneeName,status:item.status,due_date:item.due_date,dueState:item.dueState,dependency:item.dependency?{label:item.dependency.label,state:item.dependency.state}:null})),
+  }));
+  const dailyRecoveryPromise=(async()=>{
+    try{
+      if(!context.role||context.role==='tecnico')return null;
+      const scope=await resolveWorkshopHeadScope(context);
+      if(scope.isWorkshopHead&&!scope.personId)return null;
+      const day=santiagoDay();
+      const summary=await loadDailyReportSummary(context,day,scope.site);
+      return summary.recoveryFocus??projectDailyRecoveryFocus(day,summary);
+    }catch{return projectDailyRecoveryFocus(santiagoDay(),null);}
+  })();
 
   try {
     const [
@@ -86,8 +128,6 @@ export async function GET(request: NextRequest) {
       supervisorReviewsResult,
       preventiveSchedulesResult,
       materialRequirementsResult,
-      canonicalProductsResult,
-      bodegaInventoryResult,
       inventoryConflictEvidence,
     ] = await Promise.all([
       context.supabase
@@ -181,23 +221,13 @@ export async function GET(request: NextRequest) {
         .select('id,work_order_id,canonical_product_id,quantity_required,status,required_date')
         .eq('organization_id', context.organizationId)
         .limit(5000),
-      context.supabase
-        .from('canonical_products_v1')
-        .select('id,product_code,name,is_active')
-        .eq('organization_id', context.organizationId)
-        .eq('is_active', true)
-        .limit(20000),
-      context.supabase
-        .from('bodega_inventory')
-        .select('sku,name,quantity,quantity_reported,updated_at')
-        .limit(10000),
       getInventoryConflictEvidence(context.supabase, context.organizationId),
     ]);
 
     const error =
       assetsResult.error || planningResult.error || emailResult.error || whatsappResult.error ||
       statusResult.error || workOrdersResult.error || pendingEmailResult.error ||
-      latestEmailResult.error || whatsappInputResult.error || supplyChainResult.error || workOrderEvidenceResult.error || supervisorReviewsResult.error || preventiveSchedulesResult.error || materialRequirementsResult.error || canonicalProductsResult.error || bodegaInventoryResult.error;
+      latestEmailResult.error || whatsappInputResult.error || supplyChainResult.error || workOrderEvidenceResult.error || supervisorReviewsResult.error || preventiveSchedulesResult.error || materialRequirementsResult.error;
     if (error) throw error;
 
     const weeklySourcesResult = await context.supabase
@@ -225,31 +255,74 @@ export async function GET(request: NextRequest) {
       weeklyWorkItems = weeklyItemsResult.data || [];
     }
 
+    // Read the source-owned review ledger without promoting staged evidence.
+    // The existing published view intentionally excludes these sources.
+    let availabilityReview = unavailableReview();
+    try {
+      availabilityReview = (await loadAvailabilityReview(context)).review;
+    } catch {
+      // Preserve the rest of the read-only tower if review evidence is unavailable.
+      availabilityReview = unavailableReview();
+    }
+
+    let reportedAvailabilityRows: any[] = [];
+    if (availabilityReview.publicationAllowed && availabilityReview.cutoff) {
+      const reportedAvailabilityResult = await context.supabase
+        .from('maintenance_reported_availability_daily_v1')
+        .select('reported_date,evidence_role,canonical_asset_id,raw_asset_name,reconciliation_status,availability_classification,availability_numerator,availability_denominator,validation_status', { count: 'exact' })
+        .eq('organization_id', context.organizationId)
+        .eq('mine', 'Don Jaime')
+        .eq('reported_date', availabilityReview.cutoff)
+        .eq('validation_status', 'valid')
+        .eq('reconciliation_status', 'matched')
+        .limit(750);
+      const expected = availabilityReview.mines.find(mine => mine.mine === 'Don Jaime')?.reported;
+      if (!reportedAvailabilityResult.error && reportedAvailabilityResult.count === reportedAvailabilityResult.data?.length
+        && reportedAvailabilityResult.count === expected) {
+        reportedAvailabilityRows = reportedAvailabilityResult.data || [];
+      }
+    }
+
     const assets = assetsResult.data || [];
     const planningRows = planningResult.data || [];
     const emailRows = emailResult.data || [];
     const whatsappRows = whatsappResult.data || [];
     const statusRows = statusResult.data || [];
     const workOrders = workOrdersResult.data || [];
-    const productById = new Map(
-      (canonicalProductsResult.data || []).map((row: any) => [String(row.id), row])
-    );
-    const organizationProductSkus = new Set(
-      (canonicalProductsResult.data || [])
-        .map((row: any) => textValue(row.product_code)?.trim().toUpperCase())
-        .filter(Boolean)
-    );
-    const matchedBodegaRows = (bodegaInventoryResult.data || []).filter((row: any) =>
+    const materialRequirements = materialRequirementsResult.data || [];
+    const productIds = [...new Set(materialRequirements.map(row => textValue(row.canonical_product_id)))]
+      .filter((id): id is string => id !== null);
+    const canonicalProducts = await loadStockRows(productIds, ids => context.supabase
+      .from('canonical_products_v1')
+      .select('id,product_code,name')
+      .eq('organization_id', context.organizationId)
+      .eq('is_active', true)
+      .in('id', ids));
+    const productById = new Map(canonicalProducts.map(row => [String(row.id), row]));
+    const productCodes = canonicalProducts.map(row => textValue(row.product_code)).filter((code): code is string => code !== null);
+    const organizationProductSkus = new Set(productCodes.map(code => code.toUpperCase()));
+    const lookupSkus = [...new Set(productCodes.flatMap(code => [code, code.toUpperCase(), code.toLowerCase()]))];
+    const bodegaInventory = await loadStockRows(lookupSkus, skus => context.supabase
+      .from('bodega_inventory')
+      .select('sku,quantity,quantity_reported,updated_at')
+      .in('sku', skus));
+    const matchedBodegaRows = bodegaInventory.filter(row =>
       row.sku && organizationProductSkus.has(String(row.sku).trim().toUpperCase())
     );
+    const bodegaMatchesBySku = new Map<string, number>();
+    for (const row of matchedBodegaRows) {
+      const sku = String(row.sku).trim().toUpperCase();
+      bodegaMatchesBySku.set(sku, (bodegaMatchesBySku.get(sku) ?? 0) + 1);
+    }
     const trustedBodegaRows = matchedBodegaRows.filter((row: any) =>
-      !inventoryConflictEvidence.conflictCodes.has(String(row.sku || '').trim().toUpperCase())
+      bodegaMatchesBySku.get(String(row.sku).trim().toUpperCase()) === 1
+      && !inventoryConflictEvidence.conflictCodes.has(String(row.sku).trim().toUpperCase())
     );
     const bodegaBySku = new Map(
       trustedBodegaRows.map((row: any) => [String(row.sku).trim().toUpperCase(), row])
     );
     const requirementsByWorkOrder = new Map<string, any[]>();
-    for (const row of materialRequirementsResult.data || []) {
+    for (const row of materialRequirements) {
       const workOrderId = String(row.work_order_id || '');
       if (!workOrderId) continue;
       const rows = requirementsByWorkOrder.get(workOrderId) || [];
@@ -712,12 +785,46 @@ export async function GET(request: NextRequest) {
     const preventiveCompleted = completedWorkOrders.filter((order) => String(order.work_type).toLowerCase() === 'preventive').length;
     const correctiveCompleted = completedWorkOrders.filter((order) => String(order.work_type).toLowerCase() === 'corrective').length;
 
+    const reportedAvailabilityClassified = reportedAvailabilityRows.filter((row: any) => Number(row.availability_denominator || 0) === 1);
+    const reportedAvailabilityAvailable = reportedAvailabilityClassified.filter((row: any) => Number(row.availability_numerator || 0) === 1);
+    const reportedAvailabilityExpectedKeys = new Set(
+      reportedAvailabilityRows
+        .map((row: any) => {
+          const date = textValue(row.reported_date);
+          if (!date) return null;
+          if (row.canonical_asset_id) return `${date}:asset:${row.canonical_asset_id}`;
+          if (row.evidence_role === 'expected_missing') {
+            const raw = (textValue(row.raw_asset_name) || '').trim().toLowerCase().replace(/\s+/g, ' ');
+            return raw ? `${date}:expected:${raw}` : null;
+          }
+          return null;
+        })
+        .filter(Boolean)
+    );
+    const reportedAvailabilityExpected = reportedAvailabilityExpectedKeys.size;
+    const reportedAvailabilityPct = availabilityReview.publicationAllowed && reportedAvailabilityClassified.length && reportedAvailabilityRows.length === reportedAvailabilityExpected
+      ? Math.round((reportedAvailabilityAvailable.length / reportedAvailabilityClassified.length) * 1000) / 10
+      : null;
+    const reportedAvailabilityCoveragePct = reportedAvailabilityPct != null && reportedAvailabilityExpected
+      ? Math.round((reportedAvailabilityClassified.length / reportedAvailabilityExpected) * 1000) / 10
+      : null;
+    const reportedAvailabilityLatestDate = newest(...reportedAvailabilityRows.map((row: any) => textValue(row.reported_date)));
+    const reportedAvailabilityLatestRows = reportedAvailabilityLatestDate
+      ? reportedAvailabilityRows.filter((row: any) => textValue(row.reported_date) === reportedAvailabilityLatestDate)
+      : [];
+    const reportedAvailabilityCurrentUnavailable = reportedAvailabilityLatestRows.filter(
+      (row: any) => row.availability_classification === 'unavailable'
+    ).length;
+
     return NextResponse.json({
       generatedAt: new Date().toISOString(),
       refreshSeconds: 60,
       rotationSeconds: 30,
       mode: 'read_only',
       operationalCutoff,
+      availabilityReview,
+      dailyRecovery: await dailyRecoveryPromise,
+      recoveryCommitments: await commitmentsPromise,
       summary: {
         canonicalAssets: rows.length,
         activeAssets: currentRows.length,
@@ -807,17 +914,25 @@ export async function GET(request: NextRequest) {
         preventiveCompleted,
         correctiveCompleted,
         recordedDowntimeHours: workOrders.reduce((sum, order) => sum + (numberValue(order.down_time_hours) || 0), 0) || null,
-        availabilityPct: null,
-        availabilityBasis: 'Sin base canónica de disponibilidad diaria',
+        availabilityPct: reportedAvailabilityPct,
+        availabilityCoveragePct: reportedAvailabilityCoveragePct,
+        availabilityMethod: reportedAvailabilityPct == null ? null : 'reported_snapshot_v1',
+        availabilityMine: 'Don Jaime',
+        availabilityLatestDate: reportedAvailabilityLatestDate,
+        availabilityCurrentUnavailable: reportedAvailabilityCurrentUnavailable,
+        availabilityBasis: reportedAvailabilityPct == null
+          ? 'Sin base de disponibilidad reportada validada'
+          : `Disponibilidad reportada Don Jaime · ${reportedAvailabilityClassified.length}/${reportedAvailabilityExpected} observaciones esperadas clasificadas · no equivale a disponibilidad horaria`,
       },
       inventory: {
         source: 'bodega_inventory',
         role: 'advisory_stock_signal',
+        scope: 'work_order_materials',
         reservationSource: 'warehouse_stock',
         latestAt: bodegaLatestAt,
         sourceRows: matchedBodegaRows.length,
-        matchedCanonicalSkus: matchedBodegaRows.length,
-        conflictedSkus: matchedBodegaRows.length - trustedBodegaRows.length,
+        matchedCanonicalSkus: bodegaMatchesBySku.size,
+        conflictedSkus: bodegaMatchesBySku.size - trustedBodegaRows.length,
         usableStockSkus: trustedBodegaRows.length,
         positiveStockSkus: trustedBodegaRows.filter((row: any) =>
           (numberValue(row.quantity_reported) ?? numberValue(row.quantity) ?? 0) > 0

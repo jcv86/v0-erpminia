@@ -32,3 +32,12 @@ test('progressive workflow uses the operational API except for canonical award d
   assert.match(page, /AwardEvidencePanel/);
   assert.match(page, /ProgressiveProcurementWorkflow/);
 });
+
+
+test('compras flow starts from real OT supply needs before the generic procurement workflow', () => {
+  assert.match(page, /OpenSupplyNeeds/);
+  const needIndex = page.indexOf('<OpenSupplyNeeds');
+  const workflowIndex = page.indexOf('<ProgressiveProcurementWorkflow');
+  assert.ok(needIndex >= 0, 'OpenSupplyNeeds must render');
+  assert.ok(workflowIndex > needIndex, 'OT supply needs must appear before the generic workflow');
+});

@@ -1,0 +1,12 @@
+import type {RecoveryArea} from './recovery-commitments.mjs';
+export const LINK_NOTE_PREFIX:string;
+export function isReservedRecoveryNote(value:unknown):boolean;
+export type LinkInput={assetId:string;orderId:string;sourceRowId:string;sourceVersion:string;orderScope:string;confirmLink:boolean;note:string};
+export type LinkOrder={id:string;number:string|null;title:string;description:string|null;scope:string;area:RecoveryArea;restriction:string};
+export type LinkEvidence={assetId:string;sourceRowId:string;sourceVersion:string;detail:string|null;rawStatus:string|null;sourceSheet:string|null;sourceRow:number|null;orders:LinkOrder[]};
+export function selectRecoveryLink(evidence:LinkEvidence|null|undefined,input:LinkInput):LinkOrder|null;
+export function recoveryLinkNote(input:LinkInput,action?:'create'|'revalidate'):string;
+export function displayRecoveryLinkNote(value:string|null):string|null;
+export type LinkReceiptRow={id:string;recovery_asset_id:string;recovery_work_order_id:string|null;recovery_source_row_id:string;created_by_profile_id:string;recovery_revision:number};
+export type LinkEvent={commitment_id:string;created_at:string;actor_profile_id:string|null;previous_status:string|null;status:string;resolution_note:string|null;recovery_after:unknown};
+export function findRecoveryLinkReceipt(row:LinkReceiptRow,events:LinkEvent[],currentScope:string|null|undefined,currentSourceVersion:string|null|undefined):LinkEvent|null;

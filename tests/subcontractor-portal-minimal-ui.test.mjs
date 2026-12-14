@@ -15,11 +15,12 @@ test('document progress does not divide by zero',()=>{
 });
 
 test('uploads are disabled while Legal reviews the folder',()=>{
- assert.match(s,/session\.can_upload && !!session\.carpeta/);
+ assert.match(s,/session\.can_upload && \(status === 'pendiente' \|\| isCorrection\)/);
  assert.match(s,/!canReplace \|\| uploading/);
  assert.match(s,/canUpload && \(!isCorrection \|\| observed\)/);
- assert.match(s,/\['aprobado', 'en_revision_l1', 'en_revision_l2'\]/);
+ assert.match(s,/canUpload=\{canUpload && !submitting\}/);
 });
-test('pending documents appear before uploaded documents',()=>{
+test('observed documents appear first, then pending uploads',()=>{
+ assert.match(s,/Number\(documentObserved\(b\)\) - Number\(documentObserved\(a\)\)/);
  assert.match(s,/Number\(Boolean\(a\.file_name\)\) - Number\(Boolean\(b\.file_name\)\)/);
 });

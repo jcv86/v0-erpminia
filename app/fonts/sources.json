@@ -1,0 +1,194 @@
+{
+  "schema": "MOTIL_LOCAL_FONTS_V1",
+  "source_repository": "https://github.com/fontsource/font-files",
+  "source_commit": "5e05ecd594775567f5a3e01556b69fcbb912baa2",
+  "license": "OFL-1.1",
+  "families": [
+    {
+      "id": "geist",
+      "package": "@fontsource-variable/geist",
+      "version": "5.3.1",
+      "css_git_blob": "41e2ff2fbefe56d260b79d8e16146f9642821a23",
+      "license_git_blob": "98835ac3f04ec0c9484468424c62e1ea2cdae498"
+    },
+    {
+      "id": "geist-mono",
+      "package": "@fontsource-variable/geist-mono",
+      "version": "5.3.1",
+      "css_git_blob": "c1b1dcea4c84ebf16855fe3fb5009bb6712b7592",
+      "license_git_blob": "2e4aef1e27121f3682a1c97326ab558ced7d3bc7"
+    },
+    {
+      "id": "manrope",
+      "package": "@fontsource-variable/manrope",
+      "version": "5.3.2",
+      "css_git_blob": "3c0c5ae0a3983e3d6b87e1757ea222cf12b134fa",
+      "license_git_blob": "b909a00f886f2a6137055a8866559f3739cbf7f3"
+    },
+    {
+      "id": "montserrat",
+      "package": "@fontsource-variable/montserrat",
+      "version": "5.3.1",
+      "css_git_blob": "2627179a06db00fad37918af99936738bfbb4832",
+      "license_git_blob": "35ae34c4c51f3836b6afcc05a95bd4bced9e7abc"
+    }
+  ],
+  "asset_count": 22,
+  "asset_bytes": 392924,
+  "assets": [
+    {
+      "family": "geist",
+      "subset": "cyrillic-ext",
+      "size": 7420,
+      "git_blob": "4c462958aa6c743b29bfa5cd4d45d6931be218ed",
+      "path": "geist/files/geist-cyrillic-ext-wght-normal.woff2"
+    },
+    {
+      "family": "geist",
+      "subset": "cyrillic",
+      "size": 15084,
+      "git_blob": "4b7a2bec63a95ed108dd2e8e79337bb6a2bfaf77",
+      "path": "geist/files/geist-cyrillic-wght-normal.woff2"
+    },
+    {
+      "family": "geist",
+      "subset": "vietnamese",
+      "size": 8004,
+      "git_blob": "ee965898ba8ee6c341808f471b1f0da88e47ecd4",
+      "path": "geist/files/geist-vietnamese-wght-normal.woff2"
+    },
+    {
+      "family": "geist",
+      "subset": "latin-ext",
+      "size": 16512,
+      "git_blob": "ba90e209496d19069f05deeedac672fe02e1314e",
+      "path": "geist/files/geist-latin-ext-wght-normal.woff2"
+    },
+    {
+      "family": "geist",
+      "subset": "latin",
+      "size": 29400,
+      "git_blob": "991445d78ae619a7378ff219385588c7811c88ab",
+      "path": "geist/files/geist-latin-wght-normal.woff2"
+    },
+    {
+      "family": "geist-mono",
+      "subset": "cyrillic-ext",
+      "size": 6176,
+      "git_blob": "fbc0ebd764052c90a4f20d9493e815c6c1d73c12",
+      "path": "geist-mono/files/geist-mono-cyrillic-ext-wght-normal.woff2"
+    },
+    {
+      "family": "geist-mono",
+      "subset": "cyrillic",
+      "size": 12940,
+      "git_blob": "2fb7832f2fe964004e2bd9e0ecd24d659dce7775",
+      "path": "geist-mono/files/geist-mono-cyrillic-wght-normal.woff2"
+    },
+    {
+      "family": "geist-mono",
+      "subset": "symbols2",
+      "size": 5812,
+      "git_blob": "f45df5d26b5433caf8525e8b577359793c27d411",
+      "path": "geist-mono/files/geist-mono-symbols2-wght-normal.woff2"
+    },
+    {
+      "family": "geist-mono",
+      "subset": "vietnamese",
+      "size": 7696,
+      "git_blob": "49730a410873e9f63454ccb8f99e94dda0592b08",
+      "path": "geist-mono/files/geist-mono-vietnamese-wght-normal.woff2"
+    },
+    {
+      "family": "geist-mono",
+      "subset": "latin-ext",
+      "size": 14696,
+      "git_blob": "ea22fd948e867f6b9e6c474e8bcf01f7ffe35808",
+      "path": "geist-mono/files/geist-mono-latin-ext-wght-normal.woff2"
+    },
+    {
+      "family": "geist-mono",
+      "subset": "latin",
+      "size": 23128,
+      "git_blob": "0750682c8dd850428e3394807cf40113e94f46ca",
+      "path": "geist-mono/files/geist-mono-latin-wght-normal.woff2"
+    },
+    {
+      "family": "manrope",
+      "subset": "cyrillic-ext",
+      "size": 2588,
+      "git_blob": "9765752066500ed452add4224fcd7b2127be7bbd",
+      "path": "manrope/files/manrope-cyrillic-ext-wght-normal.woff2"
+    },
+    {
+      "family": "manrope",
+      "subset": "cyrillic",
+      "size": 14352,
+      "git_blob": "18973fb4535f2fd939b7c356f972346ce68be90a",
+      "path": "manrope/files/manrope-cyrillic-wght-normal.woff2"
+    },
+    {
+      "family": "manrope",
+      "subset": "greek",
+      "size": 9268,
+      "git_blob": "11b3486a9f0433ae4039906c17cfb49c79d46201",
+      "path": "manrope/files/manrope-greek-wght-normal.woff2"
+    },
+    {
+      "family": "manrope",
+      "subset": "vietnamese",
+      "size": 8388,
+      "git_blob": "fed7e710cf07dd2a1b613726b4312e40af3ca2b6",
+      "path": "manrope/files/manrope-vietnamese-wght-normal.woff2"
+    },
+    {
+      "family": "manrope",
+      "subset": "latin-ext",
+      "size": 15160,
+      "git_blob": "e756446ce9e71cd2e935fdcfe742fea67f5531cf",
+      "path": "manrope/files/manrope-latin-ext-wght-normal.woff2"
+    },
+    {
+      "family": "manrope",
+      "subset": "latin",
+      "size": 24532,
+      "git_blob": "f3122c17df2a36e4971193cc53c1ed8dba44f22f",
+      "path": "manrope/files/manrope-latin-wght-normal.woff2"
+    },
+    {
+      "family": "montserrat",
+      "subset": "cyrillic-ext",
+      "size": 26368,
+      "git_blob": "0eecd0e3b949acbcb3132d1f42f346e2f339e5c6",
+      "path": "montserrat/files/montserrat-cyrillic-ext-wght-normal.woff2"
+    },
+    {
+      "family": "montserrat",
+      "subset": "cyrillic",
+      "size": 23828,
+      "git_blob": "d5e7d03544e26d13773352302763418f109e0e26",
+      "path": "montserrat/files/montserrat-cyrillic-wght-normal.woff2"
+    },
+    {
+      "family": "montserrat",
+      "subset": "vietnamese",
+      "size": 12928,
+      "git_blob": "04026227184268be42f167a0235cc72b2d811a7e",
+      "path": "montserrat/files/montserrat-vietnamese-wght-normal.woff2"
+    },
+    {
+      "family": "montserrat",
+      "subset": "latin-ext",
+      "size": 70688,
+      "git_blob": "9a03818709f3a78ca3d091dc2b48f617d7221fda",
+      "path": "montserrat/files/montserrat-latin-ext-wght-normal.woff2"
+    },
+    {
+      "family": "montserrat",
+      "subset": "latin",
+      "size": 37956,
+      "git_blob": "3b2eaa95e30d5f6c73336d32576b705d4cc6c118",
+      "path": "montserrat/files/montserrat-latin-wght-normal.woff2"
+    }
+  ]
+}

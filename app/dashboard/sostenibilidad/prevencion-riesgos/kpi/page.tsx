@@ -16,7 +16,7 @@ import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Download, Plus, TrendingDown, TrendingUp } from 'lucide-react';
+import { Pencil, Plus, TrendingDown, TrendingUp } from 'lucide-react';
 import {
   CartesianGrid,
   Legend,
@@ -37,6 +37,31 @@ interface KPIData {
   dias_sin_accidentes: number;
 }
 
+interface KPICorrection {
+  id: string;
+  kpi_id: string;
+  corrected_by: string;
+  reason: string;
+  previous_values: Record<string, number | string>;
+  corrected_values: Record<string, number | string>;
+  created_at: string;
+}
+
+function localDateInputValue() {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Santiago',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(new Date());
+  const value = Object.fromEntries(parts.map((part) => [part.type, part.value]));
+  return `${value.year}-${value.month}-${value.day}`;
+}
+
+function formatKpiPeriod(value: string) {
+  return new Date(`${value.slice(0, 10)}T12:00:00`).toLocaleDateString('es-CL', { month: 'long', year: 'numeric' });
+}
+
 const fetcher = async (url: string) => {
   const response = await fetch(url, { credentials: 'include' });
   const payload = await response.json().catch(() => null);
@@ -46,12 +71,14 @@ const fetcher = async (url: string) => {
 
 export default function KPIPrevenccionPage() {
   const [isOpen, setIsOpen] = useState(false);
+  const [selectedKpi, setSelectedKpi] = useState<KPIData | null>(null);
   const [formData, setFormData] = useState({
-    mes_ano: new Date().toISOString().split('T')[0],
-    tasa_accidentabilidad: 0,
-    tasa_frecuencia: 0,
-    tasa_gravedad: 0,
-    dias_sin_accidentes: 0,
+    mes_ano: localDateInputValue(),
+    tasa_accidentabilidad: '',
+    tasa_frecuencia: '',
+    tasa_gravedad: '',
+    dias_sin_accidentes: '',
+    reason: '',
   });
 
   const { data: kpiData, isLoading, mutate } = useSWR('/api/sostenibilidad/kpi', fetcher);
@@ -63,6 +90,8 @@ export default function KPIPrevenccionPage() {
       })),
     [kpiData]
   );
+  const corrections = (kpiData?.corrections || []) as KPICorrection[];
+  const canWrite = kpiData?.canWrite === true;
 
   const currentMonth = kpis[kpis.length - 1];
   const previousMonth = kpis[kpis.length - 2];
@@ -85,7 +114,7 @@ export default function KPIPrevenccionPage() {
     const { name, value } = e.target;
     setFormData((prev) => ({
       ...prev,
-      [name]: name === 'mes_ano' ? value : parseFloat(value) || 0,
+      [name]: value,
     }));
   };
 
@@ -94,23 +123,26 @@ export default function KPIPrevenccionPage() {
 
     try {
       const response = await fetch('/api/sostenibilidad/kpi', {
-        method: 'POST',
+        method: selectedKpi ? 'PUT' : 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(formData),
+        body: JSON.stringify({ ...formData, id: selectedKpi?.id }),
       });
 
       if (!response.ok) {
-        throw new Error('Error al registrar KPI');
+        const payload = await response.json().catch(() => null);
+        throw new Error(payload?.error || 'Error al registrar KPI');
       }
 
       toast.success('KPI registrado correctamente');
       setIsOpen(false);
+      setSelectedKpi(null);
       setFormData({
-        mes_ano: new Date().toISOString().split('T')[0],
-        tasa_accidentabilidad: 0,
-        tasa_frecuencia: 0,
-        tasa_gravedad: 0,
-        dias_sin_accidentes: 0,
+        mes_ano: localDateInputValue(),
+        tasa_accidentabilidad: '',
+        tasa_frecuencia: '',
+        tasa_gravedad: '',
+        dias_sin_accidentes: '',
+        reason: '',
       });
       await mutate();
     } catch (error) {
@@ -137,25 +169,35 @@ export default function KPIPrevenccionPage() {
           <p className="text-muted-foreground">Indicadores de salud y seguridad ocupacional (SSO).</p>
         </div>
 
-        <Dialog open={isOpen} onOpenChange={setIsOpen}>
+        {canWrite && <Dialog open={isOpen} onOpenChange={setIsOpen}>
           <DialogTrigger asChild>
-            <Button className="bg-primary text-primary-foreground hover:bg-primary/90">
+            <Button className="bg-primary text-primary-foreground hover:bg-primary/90" onClick={() => {
+              setSelectedKpi(null);
+              setFormData({
+                mes_ano: localDateInputValue(),
+                tasa_accidentabilidad: '',
+                tasa_frecuencia: '',
+                tasa_gravedad: '',
+                dias_sin_accidentes: '',
+                reason: '',
+              });
+            }}>
               <Plus className="mr-2 h-4 w-4" />
               Agregar mes
             </Button>
           </DialogTrigger>
           <DialogContent className="max-w-md">
             <DialogHeader>
-              <DialogTitle>Registrar KPI mensual</DialogTitle>
+              <DialogTitle>{selectedKpi ? 'Corregir KPI mensual' : 'Registrar KPI mensual'}</DialogTitle>
               <DialogDescription>
-                Ingresa los indicadores de seguridad para el período seleccionado.
+                {selectedKpi ? 'Indica los valores corregidos y la justificación. La operación guardará el valor anterior y el nuevo en el historial.' : 'Registra los valores respaldados por el cierre HSE del período. Los campos parten vacíos para evitar asumir ceros.'}
               </DialogDescription>
             </DialogHeader>
 
             <form onSubmit={handleSubmit} className="space-y-4">
               <div>
                 <Label htmlFor="mes_ano">Mes/año</Label>
-                <Input id="mes_ano" type="date" name="mes_ano" value={formData.mes_ano} onChange={handleInputChange} required />
+                <Input id="mes_ano" type="date" name="mes_ano" value={formData.mes_ano} onChange={handleInputChange} required disabled={!!selectedKpi} />
               </div>
 
               <div>
@@ -213,17 +255,25 @@ export default function KPIPrevenccionPage() {
                 />
               </div>
 
+              <p className="text-xs text-muted-foreground">Si el período ya existe, el sistema lo protegerá de una sobrescritura. Las correcciones deben quedar respaldadas y trazables.</p>
+              {selectedKpi && (
+                <div>
+                  <Label htmlFor="correction_reason">Motivo de la corrección</Label>
+                  <Input id="correction_reason" name="reason" value={formData.reason} onChange={handleInputChange} minLength={10} required placeholder="Ej.: rectificación según cierre HSE firmado" />
+                </div>
+              )}
+
               <div className="flex justify-end gap-2 pt-4">
                 <Button type="button" variant="outline" onClick={() => setIsOpen(false)}>
                   Cancelar
                 </Button>
                 <Button type="submit" className="bg-primary text-primary-foreground hover:bg-primary/90">
-                  Registrar KPI
+                  {selectedKpi ? 'Guardar corrección' : 'Registrar KPI'}
                 </Button>
               </div>
             </form>
           </DialogContent>
-        </Dialog>
+        </Dialog>}
       </div>
 
       {currentMonth && (
@@ -233,7 +283,7 @@ export default function KPIPrevenccionPage() {
               <CardTitle className="text-sm font-medium text-muted-foreground">Tasa de accidentabilidad</CardTitle>
             </CardHeader>
             <CardContent>
-              <div className="text-2xl font-bold">{currentMonth?.tasa_accidentabilidad?.toFixed(2) || 'N/A'}%</div>
+              <div className="text-2xl font-bold">{typeof currentMonth.tasa_accidentabilidad === 'number' ? `${currentMonth.tasa_accidentabilidad.toFixed(2)}%` : 'N/A'}</div>
               <div className="mt-2 flex items-center gap-1">
                 {getTrendIcon(calculateTrend(currentMonth.tasa_accidentabilidad, previousMonth?.tasa_accidentabilidad))}
                 {calculateTrend(currentMonth.tasa_accidentabilidad, previousMonth?.tasa_accidentabilidad) === 'down' && (
@@ -254,7 +304,7 @@ export default function KPIPrevenccionPage() {
               <CardTitle className="text-sm font-medium text-muted-foreground">Tasa de frecuencia</CardTitle>
             </CardHeader>
             <CardContent>
-              <div className="text-2xl font-bold">{currentMonth?.tasa_frecuencia?.toFixed(2) || 'N/A'}</div>
+              <div className="text-2xl font-bold">{typeof currentMonth.tasa_frecuencia === 'number' ? currentMonth.tasa_frecuencia.toFixed(2) : 'N/A'}</div>
               <p className="mt-2 text-xs text-muted-foreground">Accidentes por millón de horas trabajadas</p>
             </CardContent>
           </Card>
@@ -264,7 +314,7 @@ export default function KPIPrevenccionPage() {
               <CardTitle className="text-sm font-medium text-muted-foreground">Tasa de gravedad</CardTitle>
             </CardHeader>
             <CardContent>
-              <div className="text-2xl font-bold">{currentMonth?.tasa_gravedad?.toFixed(2) || 'N/A'}</div>
+              <div className="text-2xl font-bold">{typeof currentMonth.tasa_gravedad === 'number' ? currentMonth.tasa_gravedad.toFixed(2) : 'N/A'}</div>
               <p className="mt-2 text-xs text-muted-foreground">Días perdidos por accidente</p>
             </CardContent>
           </Card>
@@ -274,7 +324,7 @@ export default function KPIPrevenccionPage() {
               <CardTitle className="text-sm font-medium text-muted-foreground">Días sin accidentes</CardTitle>
             </CardHeader>
             <CardContent>
-              <div className="text-2xl font-bold text-secondary">{currentMonth.dias_sin_accidentes || 0}</div>
+              <div className="text-2xl font-bold text-secondary">{typeof currentMonth.dias_sin_accidentes === 'number' ? currentMonth.dias_sin_accidentes : 'N/A'}</div>
               <p className="mt-2 text-xs text-muted-foreground">Jornadas sin incidentes</p>
             </CardContent>
           </Card>
@@ -336,14 +386,14 @@ export default function KPIPrevenccionPage() {
                     <th className="px-4 py-3 text-center font-medium">Tasa de frecuencia</th>
                     <th className="px-4 py-3 text-center font-medium">Tasa de gravedad</th>
                     <th className="px-4 py-3 text-center font-medium">Días sin accidentes</th>
-                    <th className="px-4 py-3 text-right font-medium">Acciones</th>
+                    {canWrite && <th className="px-4 py-3 text-right font-medium">Acciones</th>}
                   </tr>
                 </thead>
                 <tbody>
                   {kpis.map((kpi: KPIData) => (
                     <tr key={kpi.id} className="border-b border-border transition hover:bg-muted">
                       <td className="px-4 py-3 font-medium">
-                        {new Date(kpi.mes_ano).toLocaleDateString('es-CL', { month: 'long', year: 'numeric' })}
+                        {formatKpiPeriod(kpi.mes_ano)}
                       </td>
                       <td className="px-4 py-3 text-center">{kpi?.tasa_accidentabilidad?.toFixed(2)}%</td>
                       <td className="px-4 py-3 text-center">{kpi?.tasa_frecuencia?.toFixed(2)}</td>
@@ -351,11 +401,22 @@ export default function KPIPrevenccionPage() {
                       <td className="px-4 py-3 text-center">
                         <Badge variant="outline">{kpi.dias_sin_accidentes}</Badge>
                       </td>
-                      <td className="px-4 py-3 text-right">
-                        <Button variant="ghost" size="sm">
-                          <Download className="h-4 w-4" />
+                      {canWrite && <td className="px-4 py-3 text-right">
+                        <Button variant="ghost" size="sm" aria-label={`Corregir KPI ${formatKpiPeriod(kpi.mes_ano)}`} onClick={() => {
+                          setSelectedKpi(kpi);
+                          setFormData({
+                            mes_ano: kpi.mes_ano.slice(0, 10),
+                            tasa_accidentabilidad: String(kpi.tasa_accidentabilidad),
+                            tasa_frecuencia: String(kpi.tasa_frecuencia),
+                            tasa_gravedad: String(kpi.tasa_gravedad),
+                            dias_sin_accidentes: String(kpi.dias_sin_accidentes),
+                            reason: '',
+                          });
+                          setIsOpen(true);
+                        }}>
+                          <Pencil className="h-4 w-4" />
                         </Button>
-                      </td>
+                      </td>}
                     </tr>
                   ))}
                 </tbody>
@@ -364,6 +425,34 @@ export default function KPIPrevenccionPage() {
           )}
         </CardContent>
       </Card>
+
+      {corrections.length > 0 && (
+        <Card>
+          <CardHeader>
+            <CardTitle>Historial de correcciones</CardTitle>
+            <CardDescription>Rectificaciones de KPIs con valores anteriores, valores corregidos y motivo.</CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            {corrections.map((correction) => {
+              const kpi = kpis.find((item) => item.id === correction.kpi_id);
+              return (
+                <div key={correction.id} className="rounded-md border p-3 text-sm">
+                  <div className="flex flex-wrap justify-between gap-2">
+                    <span className="font-medium">{kpi ? formatKpiPeriod(kpi.mes_ano) : 'Período KPI'}</span>
+                    <span className="text-xs text-muted-foreground">{new Date(correction.created_at).toLocaleString('es-CL', { timeZone: 'America/Santiago' })} · Usuario {correction.corrected_by}</span>
+                  </div>
+                  <p className="mt-1 text-muted-foreground">Motivo: {correction.reason}</p>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    Antes: acc {correction.previous_values.tasa_accidentabilidad}, frec {correction.previous_values.tasa_frecuencia}, grav {correction.previous_values.tasa_gravedad}, días {correction.previous_values.dias_sin_accidentes}
+                    {' · '}Después: acc {correction.corrected_values.tasa_accidentabilidad}, frec {correction.corrected_values.tasa_frecuencia}, grav {correction.corrected_values.tasa_gravedad}, días {correction.corrected_values.dias_sin_accidentes}
+                  </p>
+                </div>
+              );
+            })}
+          </CardContent>
+        </Card>
+      )}
     </div>
   );
 }
+

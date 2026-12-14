@@ -523,7 +523,7 @@ test('asset 360 availability section owns the operational state type', () => {
 test('asset 360 availability section renders availability, downtime and open work orders', () => {
   assert.match(availabilitySection, /export function Asset360AvailabilitySection\(/);
   assert.match(availabilitySection, /const hasAvailabilityEvidence = Boolean\(/);
-  assert.match(availabilitySection, /if \(!hasAvailabilityEvidence\) return null;/);
+  assert.match(availabilitySection, /if \(!hasAvailabilityEvidence && !dailyReports\) return null;/);
   assert.match(availabilitySection, /title="Disponibilidad"/);
   assert.match(availabilitySection, /label="Detención registrada"/);
   assert.match(availabilitySection, /label="OT abiertas"/);

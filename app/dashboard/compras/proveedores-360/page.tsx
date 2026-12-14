@@ -53,8 +53,6 @@ export default function Suppliers360Page() {
   const scoreLabel = detail?.performance?.operational_score == null ? 'Sin evidencia' : `${Number(detail.performance.operational_score).toFixed(0)}/100`;
   const cards = detail ? [
     { label: 'Compras acumuladas', value: money.format(totals.spend), Icon: ShoppingCart },
-    { label: 'Facturas operacionales', value: money.format(totals.invoices), Icon: ReceiptText },
-    { label: 'Productos', value: detail.suppliedProducts.length, Icon: PackageSearch },
     { label: 'Contratos', value: detail.contracts.length, Icon: FileText },
     { label: 'Score operacional', value: scoreLabel, Icon: ShieldCheck },
   ] : [];
@@ -72,26 +70,45 @@ export default function Suppliers360Page() {
         {error && <div className="rounded-lg border border-destructive/40 bg-destructive/5 p-4 text-sm text-destructive">{error}</div>}
         {detail && !loading && <>
           <section className="rounded-lg border bg-card p-5"><div className="flex flex-wrap items-start justify-between gap-4"><div><h2 className="text-xl font-semibold">{detail.supplier.trade_name || detail.supplier.legal_name}</h2><p className="text-sm text-muted-foreground">{detail.supplier.legal_name} · {detail.supplier.tax_id}</p><p className="mt-2 text-sm">{detail.supplier.business_activity || 'Actividad no informada'}</p></div><div className="text-right text-sm"><p>{detail.supplier.email || 'Sin correo'}</p><p>{detail.supplier.phone || 'Sin teléfono'}</p><p>{detail.supplier.payment_terms || 'Sin condición de pago'}</p></div></div></section>
-          <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">{cards.map(({ label, value, Icon }) => <article key={label} className="rounded-lg border bg-card p-4"><div className="flex justify-between text-muted-foreground"><span className="text-xs">{label}</span><Icon className="h-4 w-4"/></div><p className="mt-2 text-xl font-semibold">{value}</p></article>)}</section>
+          <section className="grid gap-3 sm:grid-cols-3">{cards.map(({ label, value, Icon }) => <article key={label} className="rounded-lg border bg-card p-4"><div className="flex justify-between text-muted-foreground"><span className="text-xs">{label}</span><Icon className="h-4 w-4"/></div><p className="mt-2 text-xl font-semibold">{value}</p></article>)}</section>
 
-          <LaudusFinancePanel financial={detail.laudusFinancial} />
+          <details className="rounded-lg border bg-card">
+            <summary className="cursor-pointer px-4 py-4 text-sm font-medium">
+              Finanzas y desempeño
+              <span className="mt-1 block text-xs font-normal text-muted-foreground">Exposición financiera, score operacional y evidencia de adjudicación.</span>
+            </summary>
+            <div className="space-y-5 border-t p-4">
+              <LaudusFinancePanel financial={detail.laudusFinancial} />
 
-          <section className="rounded-lg border bg-card p-5">
-            <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between"><div><p className="text-xs font-semibold uppercase tracking-[0.12em] text-muted-foreground">Score operacional v2</p><h3 className="mt-1 text-lg font-semibold">Evidencia que alimenta la próxima adjudicación</h3><p className="mt-1 text-sm text-muted-foreground">Promedio simple sólo de dimensiones con evidencia. Sin datos, Motil no asigna score.</p></div><p className="text-sm text-muted-foreground">Evidencia: {Number(detail.performance?.evidence_dimensions || 0)}/3 dimensiones</p></div>
-            <div className="mt-4 grid gap-3 sm:grid-cols-3">
-              <ScoreDimension label="Entrega a tiempo" value={detail.performance?.delivery_score} evidence={`${Number(detail.performance?.delivery_scored_orders || 0)} OC evaluables`} />
-              <ScoreDimension label="Calidad de recepción" value={detail.performance?.quality_score} evidence={`${Number(detail.performance?.receipt_count || 0)} recepciones`} />
-              <ScoreDimension label="Match de factura" value={detail.performance?.invoice_score} evidence={`${Number(detail.performance?.invoice_scored_count || 0)} facturas evaluables`} />
+              <section className="rounded-lg border bg-card p-5">
+                <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between"><div><p className="text-xs font-semibold uppercase tracking-[0.12em] text-muted-foreground">Score operacional v2</p><h3 className="mt-1 text-lg font-semibold">Evidencia que alimenta la próxima adjudicación</h3><p className="mt-1 text-sm text-muted-foreground">Promedio simple sólo de dimensiones con evidencia. Sin datos, Motil no asigna score.</p></div><p className="text-sm text-muted-foreground">Evidencia: {Number(detail.performance?.evidence_dimensions || 0)}/3 dimensiones</p></div>
+                <div className="mt-4 grid gap-3 sm:grid-cols-3">
+                  <ScoreDimension label="Entrega a tiempo" value={detail.performance?.delivery_score} evidence={`${Number(detail.performance?.delivery_scored_orders || 0)} OC evaluables`} />
+                  <ScoreDimension label="Calidad de recepción" value={detail.performance?.quality_score} evidence={`${Number(detail.performance?.receipt_count || 0)} recepciones`} />
+                  <ScoreDimension label="Match de factura" value={detail.performance?.invoice_score} evidence={`${Number(detail.performance?.invoice_scored_count || 0)} facturas evaluables`} />
+                </div>
+                <div className="mt-4 border-t pt-4 text-sm text-muted-foreground">Devoluciones: {Number(detail.performance?.returns_count || 0)} · Cantidad devuelta: {Number(detail.performance?.returned_quantity || 0)} · Versión: {detail.performance?.score_version || 'sin evidencia'}</div>
+              </section>
+
+
             </div>
-            <div className="mt-4 border-t pt-4 text-sm text-muted-foreground">Devoluciones: {Number(detail.performance?.returns_count || 0)} · Cantidad devuelta: {Number(detail.performance?.returned_quantity || 0)} · Versión: {detail.performance?.score_version || 'sin evidencia'}</div>
-          </section>
+          </details>
 
-          <section className="grid gap-5 xl:grid-cols-2">
-            <Panel title="Órdenes recientes" empty="No hay órdenes relacionadas.">{[...detail.operationalOrders, ...detail.orders].slice(0, 10).map((row: any) => <Row key={`${row.id}-${row.order_number}`} title={row.order_number} meta={row.order_date || row.issued_at || ''} value={money.format(Number(row.total_amount || 0))}/>)}</Panel>
-            <Panel title="Contratos y documentos" empty="No hay contratos compatibles por RUT.">{detail.contracts.slice(0, 8).map((row: any) => <Row key={row.id} title={`${row.contract_number} · ${row.title}`} meta={`${row.start_date} — ${row.end_date}`} value={money.format(Number(row.contract_value || 0))}/>)}</Panel>
-            <Panel title="Productos suministrados" empty="No hay productos relacionados.">{detail.suppliedProducts.slice(0, 12).map((row: any, index: number) => <Row key={`${row.product_code}-${index}`} title={row.product_code || row.description || 'Producto'} meta={`Cantidad histórica: ${Number(row.quantity || 0).toFixed(0)}`} value={money.format(Number(row.spend || 0))}/>)}</Panel>
-            <Panel title="Calidad y conciliación" empty="No hay devoluciones ni facturas operacionales.">{detail.returns.slice(0, 5).map((row: any) => <Row key={row.id} title={row.return_number} meta={row.reason} value={row.status}/>)}{detail.invoices.slice(0, 7).map((row: any) => <Row key={row.id} title={`Factura ${row.invoice_number}`} meta={row.invoice_date} value={row.status}/>)}</Panel>
-          </section>
+          <details className="rounded-lg border bg-card">
+            <summary className="cursor-pointer px-4 py-4 text-sm font-medium">
+              Historial y evidencia
+              <span className="mt-1 block text-xs font-normal text-muted-foreground">Órdenes, contratos, productos, devoluciones y Facturas operacionales relacionadas.</span>
+            </summary>
+            <div className="border-t p-4">
+              <section className="grid gap-5 xl:grid-cols-2">
+                <Panel title="Órdenes recientes" empty="No hay órdenes relacionadas.">{[...detail.operationalOrders, ...detail.orders].slice(0, 10).map((row: any) => <Row key={`${row.id}-${row.order_number}`} title={row.order_number} meta={row.order_date || row.issued_at || ''} value={money.format(Number(row.total_amount || 0))}/>)}</Panel>
+                <Panel title="Contratos y documentos" empty="No hay contratos compatibles por RUT.">{detail.contracts.slice(0, 8).map((row: any) => <Row key={row.id} title={`${row.contract_number} · ${row.title}`} meta={`${row.start_date} — ${row.end_date}`} value={money.format(Number(row.contract_value || 0))}/>)}</Panel>
+                <Panel title="Productos suministrados" empty="No hay productos relacionados.">{detail.suppliedProducts.slice(0, 12).map((row: any, index: number) => <Row key={`${row.product_code}-${index}`} title={row.product_code || row.description || 'Producto'} meta={`Cantidad histórica: ${Number(row.quantity || 0).toFixed(0)}`} value={money.format(Number(row.spend || 0))}/>)}</Panel>
+                <Panel title="Calidad y conciliación" empty="No hay devoluciones ni facturas operacionales.">{detail.returns.slice(0, 5).map((row: any) => <Row key={row.id} title={row.return_number} meta={row.reason} value={row.status}/>)}{detail.invoices.slice(0, 7).map((row: any) => <Row key={row.id} title={`Factura ${row.invoice_number}`} meta={row.invoice_date} value={row.status}/>)}</Panel>
+              </section>
+
+            </div>
+          </details>
           {totals.openDifferences > 0 && <p className="rounded-lg border border-amber-500/40 bg-amber-500/5 p-4 text-sm">Existen {totals.openDifferences} diferencias de factura pendientes de resolución.</p>}
         </>}
       </div>

@@ -22,10 +22,12 @@ test('EECC coverage is explicitly scoped to the current compliance month',()=>{
 
 const supplierPage=readFileSync('app/dashboard/legal/contratistas-documentos/page.tsx','utf8');
 
-test('Elias supplier workspace leads with current-month coverage',()=>{
+test('Elias sees the review queue above current-month coverage',()=>{
  assert.match(supplierPage,/Cumplimiento mensual/);
  assert.match(supplierPage,/mes en curso/);
  assert.match(supplierPage,/\/api\/legal\/eecc-coverage/);
  assert.match(supplierPage,/Falta carpeta del mes/);
- assert.match(supplierPage,/Ver carpetas y documentos/);
+ assert.match(supplierPage,/<details open/);
+ assert.match(supplierPage,/Bandeja de documentos/);
+ assert.ok(supplierPage.indexOf('<CarpetaArranquePage legalContext') < supplierPage.indexOf('Falta carpeta del mes'));
 });

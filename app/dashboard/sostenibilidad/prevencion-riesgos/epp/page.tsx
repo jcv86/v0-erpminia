@@ -215,18 +215,6 @@ export default function EPPPage() {
           </div>
           <p className="text-muted-foreground">Equipos de protección personal por puesto de trabajo</p>
         </div>
-        {canEditEpp && (
-          <div className="flex gap-2">
-            <Button asChild variant="outline">
-              <Link href="/dashboard/sostenibilidad/prevencion-riesgos/epp/importar">
-                Plantilla
-              </Link>
-            </Button>
-            <Button asChild variant="outline" className="mr-2">
-              <Link href="/dashboard/sostenibilidad/prevencion-riesgos/epp/importar">Importar Excel</Link>
-            </Button>
-          </div>
-        )}
         <Dialog open={isOpen} onOpenChange={(open) => { setIsOpen(open); if (!open) resetForm(); }}>
           {canEditEpp && (
             <DialogTrigger asChild>
@@ -347,16 +335,18 @@ export default function EPPPage() {
             </form>
           </DialogContent>
         </Dialog>
-        <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-medium text-muted-foreground">EPP inactivos</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">{inactiveEppCount}</div>
-            <p className="text-xs text-muted-foreground">Catalogo por depurar o reemplazar</p>
-          </CardContent>
-        </Card>
       </div>
+
+      {canEditEpp ? <details className="mb-6 rounded-lg border bg-card">
+        <summary className="cursor-pointer px-4 py-4 text-sm font-medium">
+          Importar y catálogo inactivo
+          <span className="mt-1 block text-xs font-normal text-muted-foreground">{inactiveEppCount} EPP inactivos · plantilla e importación masiva.</span>
+        </summary>
+        <div className="flex flex-wrap gap-2 border-t p-4">
+          <Button asChild variant="outline"><Link href="/dashboard/sostenibilidad/prevencion-riesgos/epp/importar">Plantilla</Link></Button>
+          <Button asChild variant="outline"><Link href="/dashboard/sostenibilidad/prevencion-riesgos/epp/importar">Importar Excel</Link></Button>
+        </div>
+      </details> : null}
 
       {/* Search and Filters */}
       <div className="mb-6 flex gap-4 flex-wrap">
@@ -412,29 +402,39 @@ export default function EPPPage() {
         </Card>
       </div>
 
-      <Card className="mb-8 border-primary/20 bg-primary/5">
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            <Package className="w-5 h-5 text-primary" />
-            EPP minero recomendado
-          </CardTitle>
-          <CardDescription>
-            Base de referencia para cargos de faena. Vigentes: {activeEppCount} - Inactivos: {inactiveEppCount}.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
-          {miningEppRecommendations.map((role) => (
-            <div key={role.role} className="rounded-lg border bg-background p-4">
-              <p className="font-semibold">{role.role}</p>
-              <ul className="mt-3 space-y-1 text-sm text-muted-foreground">
-                {role.items.map((item) => (
-                  <li key={item}>- {item}</li>
-                ))}
-              </ul>
-            </div>
-          ))}
-        </CardContent>
-      </Card>
+      <details className="mb-8 rounded-lg border bg-card">
+        <summary className="cursor-pointer px-4 py-4 text-sm font-medium">
+          Referencia minera
+          <span className="mt-1 block text-xs font-normal text-muted-foreground">EPP recomendado por cargo; no reemplaza la matriz vigente.</span>
+        </summary>
+        <div className="border-t p-4">
+          <Card className="mb-8 border-primary/20 bg-primary/5">
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <Package className="w-5 h-5 text-primary" />
+                EPP minero recomendado
+              </CardTitle>
+              <CardDescription>
+                Base de referencia para cargos de faena. Vigentes: {activeEppCount} - Inactivos: {inactiveEppCount}.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+              {miningEppRecommendations.map((role) => (
+                <div key={role.role} className="rounded-lg border bg-background p-4">
+                  <p className="font-semibold">{role.role}</p>
+                  <ul className="mt-3 space-y-1 text-sm text-muted-foreground">
+                    {role.items.map((item) => (
+                      <li key={item}>- {item}</li>
+                    ))}
+                  </ul>
+                </div>
+              ))}
+            </CardContent>
+          </Card>
+
+
+        </div>
+      </details>
 
       {/* EPP Matrix */}
       <Card>
@@ -547,14 +547,23 @@ export default function EPPPage() {
         </CardContent>
       </Card>
 
-      {/* Trazabilidad real */}
-      <div className="mt-8">
-        <div className="mb-4">
-          <h2 className="text-2xl font-bold text-foreground">Trazabilidad real de EPP</h2>
-          <p className="text-muted-foreground">Vista basada en la matriz HSE real disponible en el sistema</p>
+      <details className="mt-6 rounded-lg border bg-card">
+        <summary className="cursor-pointer px-4 py-4 text-sm font-medium">
+          Trazabilidad real
+          <span className="mt-1 block text-xs font-normal text-muted-foreground">Evidencia HSE de entregas y cobertura por cargo.</span>
+        </summary>
+        <div className="border-t p-4">
+          {/* Trazabilidad real */}
+          <div className="mt-8">
+            <div className="mb-4">
+              <h2 className="text-2xl font-bold text-foreground">Trazabilidad real de EPP</h2>
+              <p className="text-muted-foreground">Vista basada en la matriz HSE real disponible en el sistema</p>
+            </div>
+            <HSEEPPCard entregas={hseEppCardData} cargo={selectedCargo || 'Todos los cargos'} />
+          </div>
+
         </div>
-        <HSEEPPCard entregas={hseEppCardData} cargo={selectedCargo || 'Todos los cargos'} />
-      </div>
+      </details>
     </div>
   );
 }

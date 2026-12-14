@@ -269,18 +269,6 @@ export default function CapacitacionesPage() {
           <p className="text-muted-foreground">Registra, importa y administra las capacitaciones del personal.</p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <Button asChild variant="outline">
-            <Link href="/dashboard/sostenibilidad/prevencion-riesgos/capacitaciones/importar">
-              <Download className="mr-2 h-4 w-4" />
-              Plantilla
-            </Link>
-          </Button>
-          <Button asChild variant="outline">
-            <Link href="/dashboard/sostenibilidad/prevencion-riesgos/capacitaciones/importar">
-              <Upload className="mr-2 h-4 w-4" />
-              Importar Excel
-            </Link>
-          </Button>
           <Dialog open={isOpen} onOpenChange={setIsOpen}>
             <DialogTrigger asChild>
               <Button className="bg-primary text-primary-foreground hover:bg-primary/90">
@@ -424,85 +412,99 @@ export default function CapacitacionesPage() {
         </div>
       </div>
 
-      <Card className="mb-6 border-[var(--secondary)]/25 bg-[var(--secondary)]/5">
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2 text-base">
-            <Upload className="h-5 w-5" />
-            Importar capacitaciones desde Excel
-          </CardTitle>
-          <CardDescription>Carga archivos CSV, XLS o XLSX. Si ya existe un registro por nombre y fecha, se actualiza.</CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <div
-            onDragEnter={(event) => {
-              event.preventDefault();
-              event.stopPropagation();
-              setDragActive(true);
-            }}
-            onDragOver={(event) => {
-              event.preventDefault();
-              event.stopPropagation();
-              setDragActive(true);
-            }}
-            onDragLeave={(event) => {
-              event.preventDefault();
-              event.stopPropagation();
-              setDragActive(false);
-            }}
-            onDrop={handleDrop}
-            onClick={() => fileInputRef.current?.click()}
-            className={`cursor-pointer rounded-lg border-2 border-dashed p-6 text-center transition-colors ${
-              dragActive ? 'border-primary bg-primary/5' : 'border-muted-foreground/25 hover:border-muted-foreground/50'
-            }`}
-          >
-            <Upload className="mx-auto mb-2 h-8 w-8 text-muted-foreground" />
-            <p className="font-semibold text-foreground">Arrastra tu archivo o haz clic para seleccionar</p>
-            <p className="mt-1 text-sm text-muted-foreground">Formato: CSV, XLS o XLSX</p>
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept=".csv,.xls,.xlsx"
-              className="hidden"
-              onChange={(event) => {
-                const file = event.target.files?.[0];
-                if (file) void handleImportFile(file);
-              }}
-            />
+      <details className="mb-6 rounded-lg border bg-card">
+        <summary className="cursor-pointer px-4 py-4 text-sm font-medium">
+          Importar o usar plantilla
+          <span className="mt-1 block text-xs font-normal text-muted-foreground">Carga masiva CSV/XLS/XLSX y formato esperado.</span>
+        </summary>
+        <div className="space-y-4 border-t p-4">
+          <div className="flex flex-wrap gap-2">
+            <Button asChild variant="outline"><Link href="/dashboard/sostenibilidad/prevencion-riesgos/capacitaciones/importar"><Download className="mr-2 h-4 w-4" />Plantilla</Link></Button>
+            <Button asChild variant="outline"><Link href="/dashboard/sostenibilidad/prevencion-riesgos/capacitaciones/importar"><Upload className="mr-2 h-4 w-4" />Importar Excel</Link></Button>
           </div>
-
-          <Alert>
-            <AlertCircle className="h-4 w-4" />
-            <AlertDescription>
-              <p className="mb-2 font-semibold">Columnas esperadas:</p>
-              <div className="rounded bg-muted p-2 font-mono text-sm">
-                NOMBRE_CAPACITACION | TIPO | TEMA | PROGRAMA_HSE | PROVEEDOR_INSTRUCTOR | FECHA_PROGRAMADA
+          <Card className="mb-6 border-[var(--secondary)]/25 bg-[var(--secondary)]/5">
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2 text-base">
+                <Upload className="h-5 w-5" />
+                Importar capacitaciones desde Excel
+              </CardTitle>
+              <CardDescription>Carga archivos CSV, XLS o XLSX. Si ya existe un registro por nombre y fecha, se actualiza.</CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div
+                onDragEnter={(event) => {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  setDragActive(true);
+                }}
+                onDragOver={(event) => {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  setDragActive(true);
+                }}
+                onDragLeave={(event) => {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  setDragActive(false);
+                }}
+                onDrop={handleDrop}
+                onClick={() => fileInputRef.current?.click()}
+                className={`cursor-pointer rounded-lg border-2 border-dashed p-6 text-center transition-colors ${
+                  dragActive ? 'border-primary bg-primary/5' : 'border-muted-foreground/25 hover:border-muted-foreground/50'
+                }`}
+              >
+                <Upload className="mx-auto mb-2 h-8 w-8 text-muted-foreground" />
+                <p className="font-semibold text-foreground">Arrastra tu archivo o haz clic para seleccionar</p>
+                <p className="mt-1 text-sm text-muted-foreground">Formato: CSV, XLS o XLSX</p>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept=".csv,.xls,.xlsx"
+                  className="hidden"
+                  onChange={(event) => {
+                    const file = event.target.files?.[0];
+                    if (file) void handleImportFile(file);
+                  }}
+                />
               </div>
-              <p className="mt-2 text-xs text-muted-foreground">
-                Opcionales: HORA_INICIO, HORA_TERMINO, DURACION_HORAS, CANTIDAD_ASISTENTES, FAENAS_CARGOS, ESTADO.
-              </p>
-            </AlertDescription>
-          </Alert>
 
-          {importResult ? (
-            <Alert className={importResult.success ? 'border-green-500' : 'border-red-500'}>
-              {importResult.success ? <CheckCircle2 className="h-4 w-4 text-green-600" /> : <AlertCircle className="h-4 w-4 text-red-600" />}
-              <AlertDescription>
-                <p className={importResult.success ? 'font-semibold text-green-900' : 'font-semibold text-red-900'}>{importResult.message}</p>
-                {importResult.imported !== undefined ? <p className="mt-1 text-sm">Importadas: {importResult.imported}</p> : null}
-                {importResult.updated !== undefined ? <p className="text-sm">Actualizadas: {importResult.updated}</p> : null}
-                {importResult.error ? <p className="mt-1 text-sm text-red-700">{importResult.error}</p> : null}
-              </AlertDescription>
-            </Alert>
-          ) : null}
+              <Alert>
+                <AlertCircle className="h-4 w-4" />
+                <AlertDescription>
+                  <p className="mb-2 font-semibold">Columnas esperadas:</p>
+                  <div className="rounded bg-muted p-2 font-mono text-sm">
+                    NOMBRE_CAPACITACION | TIPO | TEMA | PROGRAMA_HSE | PROVEEDOR_INSTRUCTOR | FECHA_PROGRAMADA
+                  </div>
+                  <p className="mt-2 text-xs text-muted-foreground">
+                    Opcionales: HORA_INICIO, HORA_TERMINO, DURACION_HORAS, CANTIDAD_ASISTENTES, FAENAS_CARGOS, ESTADO.
+                  </p>
+                </AlertDescription>
+              </Alert>
 
-          {isImporting ? (
-            <div className="flex items-center justify-center gap-2 p-4 text-sm text-muted-foreground">
-              <Loader2 className="h-4 w-4 animate-spin" />
-              Procesando archivo...
-            </div>
-          ) : null}
-        </CardContent>
-      </Card>
+              {importResult ? (
+                <Alert className={importResult.success ? 'border-green-500' : 'border-red-500'}>
+                  {importResult.success ? <CheckCircle2 className="h-4 w-4 text-green-600" /> : <AlertCircle className="h-4 w-4 text-red-600" />}
+                  <AlertDescription>
+                    <p className={importResult.success ? 'font-semibold text-green-900' : 'font-semibold text-red-900'}>{importResult.message}</p>
+                    {importResult.imported !== undefined ? <p className="mt-1 text-sm">Importadas: {importResult.imported}</p> : null}
+                    {importResult.updated !== undefined ? <p className="text-sm">Actualizadas: {importResult.updated}</p> : null}
+                    {importResult.error ? <p className="mt-1 text-sm text-red-700">{importResult.error}</p> : null}
+                  </AlertDescription>
+                </Alert>
+              ) : null}
+
+              {isImporting ? (
+                <div className="flex items-center justify-center gap-2 p-4 text-sm text-muted-foreground">
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  Procesando archivo...
+                </div>
+              ) : null}
+            </CardContent>
+          </Card>
+
+
+        </div>
+      </details>
 
       <div className="mb-6 flex gap-2">
         <div className="relative flex-1">
@@ -519,16 +521,7 @@ export default function CapacitacionesPage() {
         </Button>
       </div>
 
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-4">
-        <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-medium text-muted-foreground">Total capacitaciones</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">{stats.total}</div>
-            <p className="text-xs text-muted-foreground">Este ano</p>
-          </CardContent>
-        </Card>
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
         <Card>
           <CardHeader className="pb-2">
             <CardTitle className="text-sm font-medium text-muted-foreground">Planificadas</CardTitle>

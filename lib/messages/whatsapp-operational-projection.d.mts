@@ -18,9 +18,15 @@ export type WhatsappActivityUpdate={
   text:string;reportedAt:string;receivedAt:string|null;
   sourceEvidence:WhatsappActivityEvidence[];partial:boolean;
 };
+export type OperationalDaySummary={
+  date:string;reports:number;observations:number;pending:number;
+  categories:Array<{label:string;observations:number;pending:number;planned:number;reportedDone:number;unclear:number}>;
+};
+export function summarizeOperationalDay(updates:WhatsappActivityUpdate[],day:string):OperationalDaySummary;
 export type WhatsappActivityFeed={
   mode:WhatsappActivityMode;latestReportedAt:string|null;sourceCount:number;
   hasMore:boolean;updates:WhatsappActivityUpdate[];unassignedVideos:WhatsappActivityEvidence[];
+  dailySummary?:OperationalDaySummary;
 };
 export const EXCLUDED_CHAT_ID:string;
 export function whatsappSourceArea(name:string):'plant'|'mine'|'dispatch'|null;
@@ -28,5 +34,5 @@ export function validSourceMode(value:unknown):value is WhatsappActivityMode;
 export function groupPermittedForMode(group:WhatsappSourceGroup,mode?:WhatsappActivityMode):boolean;
 export function projectWhatsappActivity(input?:{
  groups?:WhatsappSourceGroup[];messages?:WhatsappSourceMessage[];
- attachments?:WhatsappSourceAttachment[];mode?:WhatsappActivityMode;limit?:number;
+ attachments?:WhatsappSourceAttachment[];mode?:WhatsappActivityMode;limit?:number;summaryDate?:string;
 }):WhatsappActivityFeed;

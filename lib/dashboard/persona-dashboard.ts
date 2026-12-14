@@ -1,4 +1,8 @@
+import { resolveMiningPlanningRole } from './mining-planning-home.mjs';
+
 export type PersonaDashboardKey =
+  | 'mining_planning_lead'
+  | 'mining_planning_support'
   | 'ariel_planning'
   | 'joaquin_workshop'
   | 'mauricio_supervision'
@@ -33,6 +37,8 @@ function normalize(value?: string | null) {
 }
 
 export function resolvePersonaDashboard(cargoName?: string | null): PersonaDashboardKey {
+  const miningRole = resolveMiningPlanningRole(cargoName);
+  if (miningRole) return miningRole;
   const cargo = normalize(cargoName);
   if (cargo === 'jefe de planificacion') return 'ariel_planning';
   if (cargo === 'jefe de taller mina don jaime') return 'joaquin_workshop';
@@ -43,6 +49,28 @@ export function resolvePersonaDashboard(cargoName?: string | null): PersonaDashb
 }
 
 export const PERSONA_DASHBOARDS: Record<Exclude<PersonaDashboardKey, null>, PersonaDashboardConfig> = {
+  mining_planning_lead: {
+    key: 'mining_planning_lead',
+    eyebrow: 'INGENIERÍA Y PLANIFICACIÓN DE MINAS',
+    title: 'Planificación minera',
+    description: 'Revisa excepciones del cierre, programa y avance de Peumo y Don Jaime.',
+    attentionTitle: 'Qué requiere tu decisión',
+    attentionSubtitle: 'Primero diferencias y antecedentes que condicionan la planificación.',
+    primaryAction: { label: 'Revisar cierre diario', href: '/dashboard/produccion/minas' },
+    shortcuts: [],
+    summaryLabels: { owners:'Por revisar',critical:'Críticas',overdue:'Vencidas',escalations:'Escaladas',backlog:'Pendientes' },
+  },
+  mining_planning_support: {
+    key: 'mining_planning_support',
+    eyebrow: 'INGENIERÍA Y PLANIFICACIÓN DE MINAS',
+    title: 'Preparación y conciliación',
+    description: 'Prepara antecedentes de ambas minas y Planta sin volver a ingresar los datos.',
+    attentionTitle: 'Qué preparar o conciliar',
+    attentionSubtitle: 'Primero diferencias, respaldos faltantes y antecedentes para jefatura.',
+    primaryAction: { label: 'Preparar cierre diario', href: '/dashboard/produccion/minas' },
+    shortcuts: [],
+    summaryLabels: { owners:'Para mí',critical:'Críticas',overdue:'Vencidas',escalations:'Escaladas',backlog:'Pendientes' },
+  },
   ariel_planning: {
     key: 'ariel_planning',
     eyebrow: 'PLANIFICACIÓN Y MANTENCIÓN',
@@ -114,16 +142,15 @@ export const PERSONA_DASHBOARDS: Record<Exclude<PersonaDashboardKey, null>, Pers
     key: 'daniel_finance',
     eyebrow: 'GERENCIA DE FINANZAS',
     title: 'Control financiero',
-    description: 'Separa cifras confiables de conciliaciones pendientes y prioriza compromisos, activos y excepciones que requieren revisión.',
-    attentionTitle: 'Qué cifra requiere revisión',
-    attentionSubtitle: 'Excepciones financieras y decisiones pendientes antes del detalle contable.',
+    description: 'Revisa vencimientos, compromisos y pagos que necesitan tu decisión.',
+    attentionTitle: 'Qué requiere tu decisión',
+    attentionSubtitle: 'Primero los compromisos y las revisiones a tu cargo.',
     primaryAction: { label: 'Abrir Finanzas', href: '/dashboard/finanzas' },
     shortcuts: [
       { label: 'Finanzas', href: '/dashboard/finanzas', detail: 'Compromisos, reconocimiento, conciliaciones y trazabilidad.' },
       { label: 'Activos fijos', href: '/dashboard/finanzas/activos', detail: 'Depreciación, candidatos y conciliación con Laudus.' },
       { label: 'Pagos', href: '/dashboard/finanzas/pagos', detail: 'Pagos, estados y excepciones pendientes.' },
       { label: 'Centros de costo', href: '/dashboard/finanzas/centros', detail: 'Cobertura y clasificación por centro.' },
-      { label: 'Valor', href: '/dashboard/valor', detail: 'Outcomes medidos y evidencia económica atribuible.' },
     ],
     summaryLabels: {
       owners: 'Por revisar',

@@ -1,77 +1,96 @@
 import type { OrganizationSuccessContext } from '@/lib/api/organization-context';
 import { getModuleAccessLevel, MODULE_KEYS } from '@/lib/api/module-access';
 
-export type MineAssistantRole = 'mine_manager' | 'workshop_lead';
-export type MineAssistantSite = 'Don Jaime' | 'Peumo';
+export type MineAssistantRole = 'mine_manager' | 'workshop_lead' | 'mechanic';
+export type MineAssistantSite = 'Don Jaime' | 'Peumo' | 'San Pedro';
 
 export type MineAssistantPersona = {
   profileId: string;
   cargoId: string;
   fullName: string;
   cargoName: string;
+  personId: string | null;
   mine: MineAssistantSite;
   kind: MineAssistantRole;
   focus: string;
   starters: string[];
 };
 
-const VERIFIED_PERSONAS: Record<string, Omit<MineAssistantPersona, 'profileId' | 'cargoId'>> = {
-  'Jaime Manques': {
-    fullName: 'Jaime Manques', cargoName: 'JEFE MINA PEUMO', mine: 'Peumo', kind: 'mine_manager',
+function normalizeCargo(value: unknown) {
+  return String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
+function personaForCargo(cargoName: string, fullName: string) {
+  const cargo = normalizeCargo(cargoName);
+  if (cargo === 'jefe mina peumo') return {
+    fullName, cargoName, mine: 'Peumo' as const, kind: 'mine_manager' as const,
     focus: 'Producción, plan versus evidencias, continuidad operacional, activos, seguridad y coordinación de mantenimiento.',
-    starters: [
-      '¿Qué está pasando en la mina Peumo y qué requiere mi atención?',
-      'Genera el informe semanal de Peumo con fuentes y pendientes.',
-      '¿Cuál es el plan minero disponible y qué datos faltan para evaluar el avance?',
-    ],
-  },
-  'Cristian Rubio': {
-    fullName: 'Cristian Rubio', cargoName: 'JEFE MINA DON JAIME', mine: 'Don Jaime', kind: 'mine_manager',
-    focus: 'Producción minera, restricciones operacionales, seguridad, disponibilidad, coordinación con Joaquín y prioridades de Don Jaime.',
-    starters: [
-      '¿Qué debo priorizar hoy en Don Jaime?',
-      'Dame el estado de las OT y los equipos de Don Jaime.',
-      'Genera un reporte semanal de producción y mantenimiento de mi mina.',
-    ],
-  },
-  'Joaquín Martínez': {
-    fullName: 'Joaquín Martínez', cargoName: 'Jefe de Taller Mina Don Jaime', mine: 'Don Jaime', kind: 'workshop_lead',
+    starters: ['¿Qué está pasando en mi mina y qué requiere mi atención?', 'Genera el informe semanal de mi mina con fuentes y pendientes.', '¿Cuál es el plan disponible y qué datos faltan para evaluar el avance?'],
+  };
+  if (cargo === 'jefe mina don jaime') return {
+    fullName, cargoName, mine: 'Don Jaime' as const, kind: 'mine_manager' as const,
+    focus: 'Producción minera, restricciones operacionales, seguridad, disponibilidad, coordinación de mantenimiento y prioridades de la faena.',
+    starters: ['¿Qué debo priorizar hoy en mi mina?', 'Dame el estado de las OT y los equipos de mi mina.', 'Genera un reporte semanal de producción y mantenimiento de mi mina.'],
+  };
+  if (cargo === 'jefe de taller mina don jaime') return {
+    fullName, cargoName, mine: 'Don Jaime' as const, kind: 'workshop_lead' as const,
     focus: 'Órdenes de trabajo, inicio/pausa/cierre, disponibilidad, evidencia, ejecución del taller y pendientes de abastecimiento sin conciliación automática.',
-    starters: [
-      '¿Qué OT tengo pendientes de ejecutar o cerrar?',
-      '¿Qué pasó con el Scoop Atlas Copco ST-1030 y su mantención?',
-      'Genera un reporte semanal de taller, fotos y pendientes de aprobación.',
-    ],
-  },
-};
+    starters: ['¿Qué OT tengo pendientes de ejecutar o cerrar?', '¿Qué equipos requieren atención según sus OT y evidencias?', 'Genera un informe semanal de taller, evidencia y pendientes de aprobación.'],
+  };
+  const workshopSites: Record<string, MineAssistantSite> = {
+    'jefe de taller mina peumo': 'Peumo',
+    'jefe de taller mina san pedro': 'San Pedro',
+  };
+  const workshopSite = workshopSites[cargo];
+  if (workshopSite) return {
+    fullName, cargoName, mine: workshopSite, kind: 'workshop_lead' as const,
+    focus: 'Órdenes de trabajo, disponibilidad, evidencia, ejecución del taller y pendientes de abastecimiento de tu faena. La revisión no aprueba ni cierra trabajo.',
+    starters: ['¿Qué OT requieren atención en mi taller?', '¿Qué pendientes de evidencia o materiales bloquean el cierre?', 'Prepara un reporte semanal del taller con fuentes y pendientes.'],
+  };
+  const mechanicSites: Record<string, MineAssistantSite> = {
+    'mecanico mina don jaime': 'Don Jaime',
+    'mecanico mina peumo': 'Peumo',
+  };
+  const mechanicSite = mechanicSites[cargo];
+  if (mechanicSite) return {
+    fullName, cargoName, mine: mechanicSite, kind: 'mechanic' as const,
+    focus: 'Órdenes asignadas a tu perfil, evidencia registrada, restricciones de cierre y siguiente paso verificable. No reasignes, apruebes ni cierres una OT.',
+    starters: ['¿Qué OT están asignadas a mí y qué evidencia falta?', '¿Qué equipo de mis OT requiere seguimiento?', 'Prepara mi resumen semanal de trabajo y pendientes.'],
+  };
+  return null;
+}
 
 export async function resolveMineAssistantPersona(context: OrganizationSuccessContext): Promise<MineAssistantPersona | null> {
   const { data: profile, error: profileError } = await context.supabase
     .from('profiles')
-    .select('id,full_name,cargo_id,status')
+    .select('id,full_name,first_name,last_name,cargo_id,status')
     .eq('id', context.userId)
     .eq('organization_id', context.organizationId)
     .maybeSingle();
   if (profileError) throw profileError;
   if (!profile || profile.status !== 'active' || !profile.cargo_id) return null;
 
-  const expected = VERIFIED_PERSONAS[String(profile.full_name || '').trim()];
-  if (!expected) return null;
   const { data: cargo, error: cargoError } = await context.supabase
     .from('cargos').select('name').eq('id', profile.cargo_id).maybeSingle();
   if (cargoError) throw cargoError;
-  if (cargo?.name !== expected.cargoName) return null;
+  if (!cargo?.name) return null;
+  const fullName = String(profile.full_name || [profile.first_name, profile.last_name].filter(Boolean).join(' ') || '').trim();
+  if (!fullName) return null;
+  const expected = personaForCargo(cargo.name, fullName);
+  if (!expected) return null;
   const level = await getModuleAccessLevel(context.userId, context.role, MODULE_KEYS.MANT_OPERACIONES);
   if (level !== 'ED' && level !== 'LEC') return null;
-  if (expected.kind === 'workshop_lead') {
+  let personId: string | null = null;
+  if (expected.kind === 'workshop_lead' || expected.kind === 'mechanic') {
     const { data: person, error } = await context.supabase.from('people')
       .select('id').eq('profile_id', context.userId)
       .eq('organization_id', context.organizationId)
       .eq('employment_status', 'active').maybeSingle();
     if (error) throw error;
     if (!person) return null;
+    personId = person.id;
   }
-  return { ...expected, profileId: profile.id, cargoId: profile.cargo_id };
+  return { ...expected, profileId: profile.id, cargoId: profile.cargo_id, personId };
 }
 
 type EvidenceRow = Record<string, unknown>;
@@ -148,12 +167,19 @@ export async function loadMineEvidence(
     }
   }
 
-  const orders = await checked('workOrders','maintenance_work_orders',
-    () => db.from('maintenance_work_orders')
+  const workOrderScope = persona.kind === 'mechanic'
+    ? 'OT asignadas al perfil de la persona y etiquetadas explícitamente para su faena; otras OT quedan fuera.'
+    : 'OT operativas marcadas explícitamente para esta faena; las OT históricas sin faena no se atribuyen.';
+  const orders = await checked('workOrders','maintenance_work_orders', () => {
+    let query = db.from('maintenance_work_orders')
       .select('id,work_order_number,title,work_type,status,priority,assigned_person_id,assigned_to_name,canonical_asset_id,scheduled_date,actual_duration_hours,down_time_hours,root_cause,preventive_actions,created_at,completion_date,workshop_site')
-      .eq('organization_id',org).eq('workshop_site',mine)
-      .order('created_at',{ascending:false}).limit(80),
-    'OT operativas marcadas explícitamente para esta mina; las OT históricas sin faena no se atribuyen.',80);
+      .eq('organization_id',org).eq('workshop_site',mine);
+    if (persona.kind === 'mechanic') {
+      if (!persona.personId) throw new Error('No hay una persona activa vinculada al perfil mecánico.');
+      query = query.eq('assigned_person_id',persona.personId);
+    }
+    return query.order('created_at',{ascending:false}).limit(80);
+  },workOrderScope,80);
   const orderIds = orders.map(row => String(row.id)).filter(Boolean);
 
   await checked('closureReadiness','work_order_close_readiness_v2',
@@ -194,19 +220,33 @@ export async function loadMineEvidence(
     'Instalaciones confirmadas por supervisión, separadas de retiros físicos de bodega.',100);
 
   await checked('assets','canonical_assets_current',
-    () => db.from('canonical_assets_current')
-      .select('id,asset_code,name,asset_type,location,operational_status,criticality,is_active,updated_at')
-      .eq('organization_id',org).in('location',[mine,'Mina '+mine])
-      .order('updated_at',{ascending:false}).limit(65),
-    'Sólo activos con ubicación de faena identificada; activos sin ubicación quedan excluidos.',65);
+    () => {
+      let query = db.from('canonical_assets_current')
+        .select('id,asset_code,name,asset_type,location,operational_status,criticality,is_active,updated_at')
+        .eq('organization_id',org);
+      if (persona.kind === 'mechanic') {
+        if (!persona.personId) throw new Error('No hay una persona activa vinculada al perfil mecánico.');
+        return assetIds.length ? query.in('id',assetIds).order('updated_at',{ascending:false}).limit(65) : Promise.resolve({data:[],error:null});
+      }
+      return query.in('location',[mine,'Mina '+mine]).order('updated_at',{ascending:false}).limit(65);
+    },
+    persona.kind === 'mechanic'
+      ? 'Sólo activos enlazados a OT asignadas al perfil; no se expone el inventario general de activos de la faena.'
+      : 'Sólo activos con ubicación de faena identificada; activos sin ubicación quedan excluidos.',65);
 
   await checked('team','people',
-    () => db.from('people')
-      .select('full_name,role_title,employment_status')
-      .eq('organization_id',org).eq('employment_status','active')
-      .ilike('role_title','%Mina '+mine+'%')
-      .order('full_name',{ascending:true}).limit(50),
-    'Equipo del sitio identificado por cargo explícito; no equiparar alias inciertos ni cargos generales.',50);
+    () => {
+      let query = db.from('people').select('id,full_name,role_title,employment_status')
+        .eq('organization_id',org).eq('employment_status','active');
+      if (persona.kind === 'mechanic') {
+        if (!persona.personId) throw new Error('No hay una persona activa vinculada al perfil mecánico.');
+        return query.eq('id',persona.personId).limit(1);
+      }
+      return query.ilike('role_title','%Mina '+mine+'%').order('full_name',{ascending:true}).limit(50);
+    },
+    persona.kind === 'mechanic'
+      ? 'Sólo el perfil activo de la persona autenticada; sin listado de colegas.'
+      : 'Equipo del sitio identificado por cargo explícito; no equiparar alias inciertos ni cargos generales.',50);
 
   if (persona.kind === 'mine_manager') {
     const { data: mineSource, error: mineError } = await db.from('production_mine_sources')
@@ -253,7 +293,7 @@ export async function loadMineEvidence(
     }
   } else {
     for (const key of ['drilling','planLines','plans','incidents'] as const) {
-      data[key] = { source:'not_authorized', rows:[], completeness:'No incluido en el asistente de Taller; sin acceso de producción ni HSE por este endpoint.' };
+      data[key] = { source:'not_authorized', rows:[], completeness:'No incluido en el alcance del asistente de Taller/Mecánico; sin acceso de producción ni HSE por este endpoint.' };
     }
   }
 

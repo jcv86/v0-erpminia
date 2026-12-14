@@ -3,9 +3,7 @@ export const dynamic = 'force-dynamic';
 import { NextRequest, NextResponse } from 'next/server';
 import { getSupabaseServerClient } from '@/lib/supabase-server';
 import {
-  ensurePortalCarpeta,
-  findMatchingEeccRecords,
-  normalizeRutDigits,
+  resolvePortalSession,
   verifySubcontractorCookieValue,
 } from '@/lib/subcontractor-session';
 
@@ -31,23 +29,17 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
 
   const { id: carpetaId } = await params;
   const supabase = getSupabaseServerClient();
-  const rut = normalizeRutDigits(session.user.rut);
-  const eeccList = await findMatchingEeccRecords(supabase, rut);
-  const eecc = eeccList.find((item) => item.is_active) || eeccList[0];
-  const carpetaResult = await ensurePortalCarpeta(supabase, eecc, rut);
-
-  if (!carpetaResult.carpeta) {
-    return NextResponse.json(
-      { error: carpetaResult.warning || 'No se pudo preparar la carpeta' },
-      { status: 409 }
-    );
+  const access = await resolvePortalSession(supabase, session.user);
+  if (!access) return NextResponse.json({ error: 'No autorizado' }, { status: 401 });
+  if (!access.carpeta) {
+    return NextResponse.json({ error: access.warning }, { status: 409 });
   }
 
-  if (carpetaResult.carpeta.id !== carpetaId) {
+  if (access.carpeta.id !== carpetaId) {
     return NextResponse.json({ error: 'Carpeta no autorizada' }, { status: 403 });
   }
 
-  if (['aprobado', 'en_revision_l1', 'en_revision_l2'].includes(carpetaResult.carpeta.status)) {
+  if (['aprobado', 'en_revision_l1', 'en_revision_l2'].includes(access.carpeta.status)) {
     return NextResponse.json({ error: 'No se puede modificar una carpeta en revision o aprobada' }, { status: 400 });
   }
 
@@ -75,7 +67,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     .maybeSingle();
 
   // Keep approved documents and earlier file versions immutable during correction.
-  if (carpetaResult.carpeta.status === 'rechazado' && existingSlot?.l1_status !== 'no_cumple' && existingSlot?.l2_status !== 'no_cumple') {
+  if (access.carpeta.status === 'rechazado' && existingSlot?.l1_status !== 'no_cumple' && existingSlot?.l2_status !== 'no_cumple') {
     return NextResponse.json({ error: 'Solo puedes corregir documentos observados' }, { status: 409 });
   }
   const oldPath = existingSlot?.file_path || null;
@@ -98,7 +90,9 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       file_name: normalizeText(file.name),
       file_path: uploadData.path,
       file_size_bytes: file.size,
-      uploaded_by: session.user.session_id,
+      // External uploads are attributed to the contractor through the authorized folder.
+      // uploaded_by references internal profiles, not external session IDs.
+      uploaded_by: null,
       uploaded_at: new Date().toISOString(),
       l1_status: null,
       l2_status: null,

@@ -2,92 +2,45 @@ export const dynamic = 'force-dynamic';
 
 import { NextRequest, NextResponse } from 'next/server';
 import { getOrganizationContext } from '@/lib/api/organization-context';
+import { MODULE_KEYS, requireModuleAccess } from '@/lib/api/module-access';
 
 const text = (value: unknown) => String(value ?? '').trim();
-const num = (value: unknown) => Number(value ?? 0);
-
-async function fetchAll(queryFactory: (from: number, to: number) => any) {
-  const rows: any[] = [];
-  const chunk = 1000;
-  for (let from = 0; ; from += chunk) {
-    const { data, error } = await queryFactory(from, from + chunk - 1);
-    if (error) throw error;
-    rows.push(...(data || []));
-    if (!data || data.length < chunk) break;
-  }
-  return rows;
-}
-
-function classify(row: any) {
-  const available = num(row.quantity_available);
-  const minimum = num(row.minimum_required);
-  const shortage = num(row.shortage_quantity);
-  const operationalDemand = num(row.wo_quantity_requested) + num(row.outbound_quantity);
-  const purchaseEvidence = num(row.purchase_line_count);
-  if (shortage > 0 || available < 0) return { level: 'critical', reason: shortage > 0 ? 'Faltante asociado a una necesidad de OT.' : 'Existencia canónica negativa.' };
-  if (row.approved_obsolete && (available > 0 || operationalDemand > 0 || purchaseEvidence > 0)) return { level: 'high', reason: 'Producto marcado obsoleto con existencia o demanda registrada.' };
-  if (minimum > 0 && available < minimum && (operationalDemand > 0 || purchaseEvidence > 0)) return { level: 'high', reason: 'Disponibilidad bajo el mínimo registrado y existe evidencia de demanda.' };
-  if (available <= 0 && operationalDemand > 0) return { level: 'high', reason: 'Sin disponibilidad y existe consumo o requerimiento de mantenimiento registrado.' };
-  if (available <= 0 && purchaseEvidence > 0) return { level: 'attention', reason: 'Sin disponibilidad actual y con historial de compra registrado.' };
-  if (row.approved_obsolete) return { level: 'attention', reason: 'Obsolescencia aprobada; sin demanda operacional registrada en las fuentes actuales.' };
-  return { level: 'normal', reason: 'Sin condición crítica verificable con la información disponible.' };
-}
+const boundedOffset = (value: string | null) => {
+  if (!value || !/^\d{1,7}$/.test(value)) return 0;
+  return Math.min(1000000, Number(value));
+};
 
 export async function GET(request: NextRequest) {
+  const access = await requireModuleAccess(request, MODULE_KEYS.BODEGA_INVENTARIO);
+  if (!access.authorized) return access.response;
   const context = await getOrganizationContext(request);
   if (!context.ok) return context.response;
   try {
-    const [rows, relations] = await Promise.all([
-      fetchAll((from, to) => context.supabase.from('critical_spare_observations_v1').select('*').eq('organization_id', context.organizationId).range(from, to)),
-      fetchAll((from, to) => context.supabase.from('spare_part_lifecycle_relations').select('*').eq('organization_id', context.organizationId).order('updated_at', { ascending: false }).range(from, to)),
-    ]);
-
-    const productMap = new Map(rows.map((row) => [row.product_id, row]));
-    const items = rows.map((row) => {
-      const classification = classify(row);
-      return {
-        ...row,
-        priority: classification.level,
-        priority_reason: classification.reason,
-        demand_evidence: {
-          work_order_quantity: num(row.wo_quantity_requested),
-          movement_out_quantity: num(row.outbound_quantity),
-          purchase_lines: num(row.purchase_line_count),
-        },
-      };
+    const params = request.nextUrl.searchParams;
+    const priority = params.get('priority') || 'all';
+    if (!['all','critical','high','attention'].includes(priority)) return NextResponse.json({ error: 'Prioridad inválida.' }, { status: 400 });
+    const { data, error } = await context.supabase.rpc('critical_spares_page_v1', {
+      p_organization_id: context.organizationId,
+      p_priority: priority,
+      p_query: (params.get('q') || '').trim().slice(0, 80),
+      p_limit: 100,
+      p_offset: boundedOffset(params.get('offset')),
+      p_relation_offset: boundedOffset(params.get('relationOffset')),
     });
-    const rank: Record<string, number> = { critical: 0, high: 1, attention: 2, normal: 3 };
-    items.sort((a, b) => rank[a.priority] - rank[b.priority]
-      || num(b.affected_assets) - num(a.affected_assets)
-      || num(b.shortage_quantity) - num(a.shortage_quantity)
-      || num(b.purchase_line_count) - num(a.purchase_line_count));
-
-    const enrichedRelations = relations.map((row) => ({
-      ...row,
-      source_product: productMap.get(row.source_product_id) ? { id: row.source_product_id, code: productMap.get(row.source_product_id).product_code, name: productMap.get(row.source_product_id).name } : null,
-      target_product: row.target_product_id && productMap.get(row.target_product_id) ? { id: row.target_product_id, code: productMap.get(row.target_product_id).product_code, name: productMap.get(row.target_product_id).name } : null,
-    }));
-
-    const visible = items.filter((row) => row.priority !== 'normal');
-    const counts = {
-      products: items.length,
-      critical: visible.filter((row) => row.priority === 'critical').length,
-      high: visible.filter((row) => row.priority === 'high').length,
-      attention: visible.filter((row) => row.priority === 'attention').length,
-      with_operational_demand: items.filter((row) => num(row.wo_quantity_requested) > 0 || num(row.outbound_quantity) > 0).length,
-      with_purchase_history: items.filter((row) => num(row.purchase_line_count) > 0).length,
-      with_observed_lead_time: items.filter((row) => row.observed_lead_days != null).length,
-      with_registered_lead_time: items.filter((row) => row.committed_lead_days != null).length,
-      approved_lifecycle_relations: relations.filter((row) => row.status === 'approved').length,
-    };
-
-    return NextResponse.json({ counts, items: visible.slice(0, 1500), relations: enrichedRelations, generatedAt: new Date().toISOString() });
+    if (error || !data || !Array.isArray(data.items) || !data.page || !data.counts) {
+      console.error('[critical-spares/page]', error?.code || 'invalid_response');
+      return NextResponse.json({ error: 'No fue posible evaluar repuestos críticos. Intenta nuevamente.' }, { status: 503 });
+    }
+    return NextResponse.json({ ...data, canManage: access.canWrite, generatedAt: new Date().toISOString() }, { headers: { 'Cache-Control': 'private, no-store' } });
   } catch (error) {
-    return NextResponse.json({ error: error instanceof Error ? error.message : 'No se pudo evaluar repuestos críticos.' }, { status: 500 });
+    console.error('[critical-spares/page]', error instanceof Error ? error.name : 'unknown');
+    return NextResponse.json({ error: 'No fue posible evaluar repuestos críticos.' }, { status: 503 });
   }
 }
 
 export async function POST(request: NextRequest) {
+  const access = await requireModuleAccess(request, MODULE_KEYS.BODEGA_INVENTARIO, true);
+  if (!access.authorized) return access.response;
   const context = await getOrganizationContext(request);
   if (!context.ok) return context.response;
   const body = await request.json().catch(() => null);
@@ -140,6 +93,8 @@ export async function POST(request: NextRequest) {
 }
 
 export async function PATCH(request: NextRequest) {
+  const access = await requireModuleAccess(request, MODULE_KEYS.BODEGA_INVENTARIO, true);
+  if (!access.authorized) return access.response;
   const context = await getOrganizationContext(request);
   if (!context.ok) return context.response;
   const body = await request.json().catch(() => null);

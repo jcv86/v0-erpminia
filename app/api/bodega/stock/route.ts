@@ -2,8 +2,10 @@ export const dynamic = 'force-dynamic';
 
 import { NextRequest, NextResponse } from 'next/server';
 import { getOrganizationContext } from '@/lib/api/organization-context';
+import { MODULE_KEYS, requireModuleAccess } from '@/lib/api/module-access';
 import { orgHasCanonicalData } from '@/lib/api/canonical';
 import { isStockBelowMinimum } from '@/lib/inventory-alerts';
+import { STOCK_VERIFICATION_POLICY } from '@/lib/bodega/stock-verification-policy';
 
 type CanonicalInventoryRow = {
   id: string;
@@ -151,6 +153,7 @@ async function buildCanonicalStock(
   pricingWarning?: string;
   stockSource: string;
   sourceAuthority?: Record<string, unknown> | null;
+  verificationPolicy: typeof STOCK_VERIFICATION_POLICY;
 } | null> {
   const pageSize = 1000;
   let start = 0;
@@ -263,6 +266,7 @@ async function buildCanonicalStock(
         summary,
         stockSource: 'laudus_operational',
         sourceAuthority: authority as Record<string, unknown>,
+        verificationPolicy: STOCK_VERIFICATION_POLICY,
         ...(pricingWarning ? { pricingWarning } : {}),
       };
     }
@@ -310,11 +314,15 @@ async function buildCanonicalStock(
     summary,
     stockSource: 'canonical_fallback',
     sourceAuthority: authority as Record<string, unknown> | null,
+    verificationPolicy: STOCK_VERIFICATION_POLICY,
     ...(pricingWarning ? { pricingWarning } : {}),
   };
 }
 
 export async function GET(request: NextRequest) {
+  const access = await requireModuleAccess(request, MODULE_KEYS.BODEGA_INVENTARIO);
+  if (!access.authorized) return access.response;
+
   const context = await getOrganizationContext(request);
   if (!context.ok) return context.response;
 
@@ -376,7 +384,7 @@ export async function GET(request: NextRequest) {
       reference_price_count: items.filter((i) => i.reference_unit_cost != null).length,
     };
 
-    return NextResponse.json({ items, summary, dataSource: 'warehouse', ...(pricingWarning ? { pricingWarning } : {}) });
+    return NextResponse.json({ items, summary, dataSource: 'warehouse', verificationPolicy: STOCK_VERIFICATION_POLICY, ...(pricingWarning ? { pricingWarning } : {}) });
   } catch (error) {
     const message = error instanceof Error ? error.message : 'No se pudo obtener el stock';
     return NextResponse.json({

@@ -1,6 +1,7 @@
 export const dynamic = 'force-dynamic';
 
 import { NextRequest, NextResponse } from 'next/server';
+import { receiptQuantityError } from '@/lib/procurement/receipt-quantities.mjs';
 import { getOrganizationContext } from '@/lib/api/organization-context';
 import { MODULE_KEYS, requireModuleAccess } from '@/lib/api/module-access';
 import { attachProductMedia, getProductMedia } from '@/lib/inventory/product-media';
@@ -243,18 +244,8 @@ export async function POST(request: NextRequest) {
       }
 
       for (const line of lines) {
-        const received = Number(line.quantity_received || 0);
-        const accepted = Number(line.quantity_accepted || 0);
-        const rejected = Number(line.quantity_rejected || 0);
-        if (!Number.isFinite(received) || received <= 0) {
-          return NextResponse.json({ error: 'Cada cantidad recibida debe ser mayor que cero.' }, { status: 400 });
-        }
-        if (![accepted, rejected].every((value) => Number.isFinite(value) && value >= 0)) {
-          return NextResponse.json({ error: 'Las cantidades aceptadas y rechazadas deben ser válidas.' }, { status: 400 });
-        }
-        if (Math.abs(accepted + rejected - received) > 0.0001) {
-          return NextResponse.json({ error: 'La cantidad aceptada más la rechazada debe coincidir con lo recibido.' }, { status: 400 });
-        }
+        const quantityError = receiptQuantityError(line);
+        if (quantityError) return NextResponse.json({ error: quantityError }, { status: 400 });
       }
 
       result = await context.supabase.rpc('receive_purchase_order', {

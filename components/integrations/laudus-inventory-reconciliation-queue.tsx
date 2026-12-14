@@ -2,10 +2,12 @@
 
 import { useState } from 'react';
 import useSWR from 'swr';
-import { AlertTriangle, CheckCircle2, XCircle } from 'lucide-react';
+import Link from 'next/link';
+import { LaudusSourceMark } from '@/components/integrations/laudus-source-mark';
+import { ArrowRight, CheckCircle2, Search } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { LaudusSourceMark } from '@/components/integrations/laudus-source-mark';
+import { filterMaterialReviews, resolveMaterialReview, materialReviewReason, materialCountHref } from '@/lib/bodega/material-review-workspace.mjs';
 
 type ReviewRow = {
   id: string;
@@ -59,179 +61,103 @@ const fetcher = async (url: string): Promise<Payload> => {
   return payload;
 };
 
-const fmt = (value: number | null) => value == null ? '—' : value.toLocaleString('es-CL', { maximumFractionDigits: 2 });
+const fmt = (value: number | null) => value == null ? 'Sin dato' : value.toLocaleString('es-CL', { maximumFractionDigits: 6 });
+const dateLabel = (value: string | null) => {
+  if (!value) return 'Sin fecha';
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? 'Sin fecha' : new Intl.DateTimeFormat('es-CL',{dateStyle:'short',timeZone:'America/Santiago'}).format(date);
+};
 
 export function LaudusInventoryReconciliationQueue() {
   const { data, error, isLoading, mutate } = useSWR<Payload>(
-    '/api/integrations/laudus/inventory-reconciliation-review',
-    fetcher,
-    { revalidateOnFocus: false },
+    '/api/integrations/laudus/inventory-reconciliation-review', fetcher,
+    { revalidateOnFocus: false, shouldRetryOnError: false }
   );
-  const [reason, setReason] = useState('');
-  const [saving, setSaving] = useState<'approve' | 'reject' | null>(null);
-  const [message, setMessage] = useState<string | null>(null);
-  const row = data?.rows?.[0] || null;
+  const [search,setSearch] = useState('');
+  const [selectedId,setSelectedId] = useState<string|null>(null);
+  const [draft,setDraft] = useState<{reviewId:string;text:string}|null>(null);
+  const [saving,setSaving] = useState<'approve'|'reject'|null>(null);
+  const [message,setMessage] = useState<{text:string;error:boolean}|null>(null);
+  const rows = data?.rows ?? [];
+  const filtered: ReviewRow[] = filterMaterialReviews(rows,search);
+  const row: ReviewRow|null = resolveMaterialReview(filtered,selectedId);
+  const reason: string = row ? materialReviewReason(draft,row.id) : '';
+  const countHref: string|null = row ? materialCountHref(row.productId) : null;
 
-  async function decide(decision: 'approve' | 'reject') {
-    if (!row || saving) return;
-    if (reason.trim().length < 5) {
-      setMessage('Registra una razón concreta antes de aprobar o rechazar.');
-      return;
-    }
-    setSaving(decision);
-    setMessage(null);
+  function selectMaterial(id:string) {
+    if (saving) return;
+    setSelectedId(id);setDraft(null);setMessage(null);
+  }
+
+  async function decide(decision:'approve'|'reject') {
+    if (!row || saving || !data?.canDecide || error || reason.trim().length<5) return;
+    const reviewId=row.id;
+    setSelectedId(reviewId);setSaving(decision);setMessage(null);
     try {
-      const response = await fetch('/api/integrations/laudus/inventory-reconciliation-review', {
-        method: 'POST',
-        credentials: 'include',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ reviewId: row.id, decision, reason: reason.trim() }),
+      const response=await fetch('/api/integrations/laudus/inventory-reconciliation-review',{
+        method:'POST',credentials:'include',headers:{'content-type':'application/json'},
+        body:JSON.stringify({reviewId,decision,reason:reason.trim()})
       });
-      const payload = await response.json().catch(() => null);
-      if (!response.ok) throw new Error(payload?.error || 'No fue posible registrar la decisión.');
-      setReason('');
-      setMessage(payload?.message || 'Decisión registrada.');
-      await mutate();
-    } catch (err) {
-      setMessage(err instanceof Error ? err.message : 'No fue posible registrar la decisión.');
-    } finally {
-      setSaving(null);
-    }
+      const payload=await response.json().catch(()=>null);
+      if (!response.ok || payload?.ok!==true || payload?.reviewId!==reviewId || payload?.autoWrite!==false) {
+        throw new Error(payload?.error || 'No pudimos confirmar la decisión. Actualiza antes de reintentar.');
+      }
+      setDraft(null);setSelectedId(null);
+      setMessage({text:'Decisión registrada. El stock no cambió.',error:false});
+      try {await mutate(current=>current?{...current,rows:current.rows.filter(item=>item.id!==reviewId)}:current,{revalidate:true});}
+      catch {setMessage({text:'Decisión guardada. Actualiza la lista para comprobar los pendientes.',error:false});}
+    } catch (err) {setMessage({text:err instanceof Error?err.message:'No se pudo registrar la decisión.',error:true});}
+    finally {setSaving(null);}
   }
 
-  if (error) {
-    return <section className="rounded-lg border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive">{error.message}</section>;
-  }
+  if (error) return <section role="alert" className="space-y-3 rounded-lg border border-destructive/30 p-4"><p>No pudimos consultar las diferencias. Vuelve a intentarlo antes de decidir.</p><Button variant="outline" size="sm" onClick={()=>void mutate()}>Reintentar</Button></section>;
+  if (isLoading || !data) return <p role="status" className="py-4 text-sm text-muted-foreground">Cargando materiales pendientes…</p>;
 
-  if (isLoading) {
-    return <section className="h-44 animate-pulse rounded-lg bg-muted" />;
-  }
-
-  if (!row) {
-    return (
-      <section className="rounded-lg border bg-card p-5">
-        <div className="flex items-start gap-2">
-          <CheckCircle2 className="mt-0.5 h-4 w-4" />
-          <div>
-            <p className="text-sm font-medium">Conciliación de Bodega al día</p>
-            <p className="mt-1 text-xs text-muted-foreground">No quedan diferencias Laudus pendientes de decisión humana.</p>
-          </div>
-        </div>
-      </section>
-    );
-  }
-
-  return (
-    <section className="rounded-lg border bg-card">
-      <div className="border-b px-4 py-4">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-[0.12em] text-muted-foreground">Revisión Jefe de Bodega</p>
-            <div className="mt-1 flex items-center gap-2"><h2 className="text-lg font-semibold">Conciliar evidencia Laudus</h2><LaudusSourceMark state="review" /></div>
-            <p className="mt-1 max-w-3xl text-xs leading-5 text-muted-foreground">
-              MOTIL no pudo resolver este caso de forma determinística. La decisión humana queda registrada y no cambia stock automáticamente.
-            </p>
-          </div>
-          <div className="text-right text-xs text-muted-foreground">
-            <p>{data?.summary.pending ?? 0} pendientes</p>
-            <p>{data?.summary.mismatches ?? 0} diferencias · {data?.summary.negativeStock ?? 0} negativos</p>
-          </div>
-        </div>
+  return <section className="space-y-4" aria-label="Materiales por conciliar">
+    {message&&<p role={message.error?'alert':'status'} className={message.error?'text-sm text-destructive':'text-sm text-foreground'}>{message.text}</p>}
+    {rows.length===0?<div className="flex items-center gap-3 rounded-lg border p-4"><CheckCircle2 className="h-5 w-5 shrink-0"/><div><p className="font-medium">Sin diferencias pendientes en esta consulta</p><p className="text-xs text-muted-foreground">El resultado no confirma por sí solo el saldo físico.</p></div></div>:<>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-lg font-semibold">{rows.length===100?'100 casos visibles':rows.length+' materiales por revisar'}</h2>
+        <Button size="sm" variant="outline" disabled={Boolean(saving)} onClick={()=>void mutate()}>Actualizar</Button>
       </div>
-
-      <div className="grid gap-px bg-border md:grid-cols-2">
-        <div className="bg-card p-4">
-          <p className="font-mono text-xs text-muted-foreground">{row.sku || 'Sin SKU'}</p>
-          <p className="mt-1 text-sm font-medium">{row.description || 'Producto sin descripción'}</p>
-          <p className="mt-2 text-xs text-muted-foreground">{row.kind === 'negative_stock' ? 'Stock negativo Laudus' : 'Diferencia de saldo MOTIL vs Laudus'}</p>
-          {row.operationalCategory ? <p className="mt-1 text-xs text-muted-foreground">Categoría: {row.operationalCategory}</p> : null}
+      <div className="relative"><Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true"/><Input className="pl-9" aria-label="Buscar material por conciliar" placeholder="Buscar código o material" value={search} disabled={Boolean(saving)} onChange={event=>{setSearch(event.target.value);setSelectedId(null);setDraft(null);setMessage(null);}}/></div>
+      {filtered.length===0?<p className="py-4 text-sm text-muted-foreground">No encontramos materiales con esa búsqueda.</p>:<div className="grid min-w-0 gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.45fr)]">
+        <div className="min-w-0 divide-y overflow-hidden rounded-lg border bg-card" aria-label="Seleccionar material">
+          {filtered.map(item=><button type="button" key={item.id} aria-pressed={row?.id===item.id} disabled={Boolean(saving)} onClick={()=>selectMaterial(item.id)} className={'flex w-full min-w-0 items-center gap-3 px-3 py-3 text-left hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring '+(row?.id===item.id?'bg-primary/10':'')}>
+            <div className="min-w-0 flex-1"><p className="break-words text-sm font-medium">{item.description||'Material sin descripción'}</p><p className="mt-1 text-xs text-muted-foreground">{item.sku||'Sin código'} · {item.kind==='negative_stock'?'Saldo negativo':'Diferencia de saldo'}</p></div>
+            <span className="shrink-0 text-right text-xs font-medium tabular-nums">{item.kind==='inventory_mismatch'&&item.delta!==null?fmt(item.delta)+' '+(item.unit||''):'Revisar'}</span><ArrowRight className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true"/>
+          </button>)}
         </div>
-        <div className="bg-card p-4">
-          {row.kind === 'inventory_mismatch' ? (
-            <div className="grid grid-cols-3 gap-3 text-sm">
-              <div><p className="text-xs text-muted-foreground">MOTIL</p><p className="mt-1 font-semibold tabular-nums">{fmt(row.motilStock)} {row.unit || ''}</p></div>
-              <div><p className="text-xs text-muted-foreground">Laudus</p><p className="mt-1 font-semibold tabular-nums">{fmt(row.laudusStock)} {row.unit || ''}</p></div>
-              <div><p className="text-xs text-muted-foreground">Diferencia</p><p className="mt-1 font-semibold tabular-nums">{row.delta != null && row.delta > 0 ? '+' : ''}{fmt(row.delta)} {row.unit || ''}</p></div>
+        {row?<article className="min-w-0 self-start space-y-4 rounded-lg border bg-card p-4" aria-label="Resolver material seleccionado">
+          <header><p className="text-xs text-muted-foreground">{row.sku||'Sin código'}</p><h3 className="mt-1 break-words text-lg font-semibold">{row.description||'Material sin descripción'}</h3></header>
+          {row.kind==='inventory_mismatch'?<div className="grid grid-cols-3 gap-2 rounded-md border p-3 text-sm">
+            {[
+              {label:'MOTIL',value:row.motilStock},
+              {label:'Laudus',value:row.laudusStock},
+              {label:'Diferencia',value:row.delta},
+            ].map(item=><div key={item.label} className="min-w-0"><p className="text-xs text-muted-foreground">{item.label}</p><p className="mt-1 break-words font-semibold tabular-nums">{fmt(item.value)}{item.value!==null&&row.unit?' '+row.unit:''}</p></div>)}
+          </div>:<div className="rounded-md border p-3"><p className="text-sm font-medium">Saldo negativo registrado en Laudus</p>{row.negativePositions.length?row.negativePositions.map((position,i)=><div key={i} className="mt-2 flex items-start justify-between gap-3 text-sm"><span>{position.warehouse_name||'Bodega sin nombre'}</span><span className="font-medium tabular-nums">{fmt(position.warehouse_stock)} {row.unit||''}</span></div>):<p className="mt-2 text-sm text-muted-foreground">No hay detalle de las posiciones. Revisa la fuente antes de decidir.</p>}</div>}
+          <p className="text-xs text-muted-foreground">Son saldos registrados, no una confirmación de existencia física. Diferencia = MOTIL menos Laudus.</p>
+          {countHref&&<Button asChild variant="outline" className="w-full"><Link href={countHref} prefetch={false}>Registrar conteo físico de este material</Link></Button>}
+          {data.canDecide?<div className="space-y-3 border-t pt-4">
+            <p className="text-sm font-medium">¿Es válida la evidencia de Laudus para este caso?</p>
+            <label className="block space-y-1 text-sm"><span>Motivo de la decisión</span><Input aria-label="Motivo de la decisión" value={reason} disabled={Boolean(saving)} onChange={event=>setDraft({reviewId:row.id,text:event.target.value})} placeholder="Ej.: movimiento pendiente de registrar"/></label>
+            <div className="grid gap-2 sm:grid-cols-2">
+              <Button type="button" variant="outline" disabled={Boolean(saving)||reason.trim().length<5} onClick={()=>void decide('reject')}>{saving==='reject'?'Registrando…':'Rechazar evidencia'}</Button>
+              <Button type="button" disabled={Boolean(saving)||reason.trim().length<5} onClick={()=>void decide('approve')}>{saving==='approve'?'Registrando…':'Aceptar evidencia'}</Button>
             </div>
-          ) : (
-            <div className="space-y-2">
-              {(row.negativePositions || []).map((position, index) => (
-                <div key={index} className="flex items-center justify-between gap-3 text-xs">
-                  <span className="text-muted-foreground">{position.warehouse_name || 'Bodega sin nombre'}</span>
-                  <span className="font-semibold tabular-nums">{fmt(position.warehouse_stock)} {row.unit || ''}</span>
-                </div>
-              ))}
+            <p className="text-xs text-muted-foreground">La decisión queda registrada y no cambia stock automáticamente. Si tienes dudas, cuenta el material antes de resolver.</p>
+          </div>:<p className="text-sm text-muted-foreground">Puedes consultar el caso. Sólo los responsables autorizados pueden resolverlo.</p>}
+          <details className="rounded-md border"><summary className="cursor-pointer px-3 py-2 text-sm font-medium">Ver respaldo del material</summary>
+            <div className="space-y-3 border-t p-3 text-xs text-muted-foreground">
+              <div className="flex items-center gap-2"><LaudusSourceMark compact state="review"/><p>Fecha del saldo Laudus: {dateLabel(row.laudusSyncedAt)} · registro MOTIL: {dateLabel(row.motilUpdatedAt)}</p></div>
+              <div><p className="font-medium text-foreground">Último saldo MOTIL</p>{row.motilSnapshot?<p className="mt-1">{fmt(row.motilSnapshot.quantity)} {row.unit||''} · {row.motilSnapshot.warehouseCode||'Bodega no informada'} · {dateLabel(row.motilSnapshot.snapshotDate)} · {row.motilSnapshot.validationStatus||'Sin validación'}</p>:<p>Sin saldo registrado.</p>}</div>
+              <div><p className="font-medium text-foreground">Historial de compras</p>{row.procurement?<p className="mt-1">{fmt(row.procurement.purchaseOrderCount)} órdenes · {fmt(row.procurement.supplierCount)} proveedores · última compra: {row.procurement.lastPurchaseDate||'Sin fecha'} · costo medio: {fmt(row.procurement.weightedAverageUnitCost)} · cantidad histórica: {fmt(row.procurement.totalQuantityPurchased)} {row.unit||''}</p>:<p>Sin historial disponible.</p>}</div>
+              {row.productId&&<Link className="inline-flex font-medium underline underline-offset-4" prefetch={false} href={'/dashboard/bodega/productos-360?productId='+encodeURIComponent(row.productId)}>Ver ficha del material</Link>}
             </div>
-          )}
-        </div>
-      </div>
-
-      <div className="grid gap-px border-t bg-border md:grid-cols-2">
-        <div className="bg-card p-4">
-          <p className="text-xs font-medium">Último snapshot MOTIL</p>
-          {row.motilSnapshot ? (
-            <div className="mt-2 space-y-1 text-xs text-muted-foreground">
-              <p>Saldo: <span className="font-medium text-foreground">{fmt(row.motilSnapshot.quantity)} {row.unit || ''}</span></p>
-              <p>Bodega: {row.motilSnapshot.warehouseCode || 'Sin bodega'}</p>
-              <p>Fecha: {row.motilSnapshot.snapshotDate || 'Sin fecha'} · {row.motilSnapshot.validationStatus || 'sin validación'}</p>
-            </div>
-          ) : <p className="mt-2 text-xs text-muted-foreground">Sin snapshot MOTIL disponible para este producto.</p>}
-        </div>
-        <div className="bg-card p-4">
-          <p className="text-xs font-medium">Historial de compras</p>
-          {row.procurement ? (
-            <div className="mt-2 space-y-1 text-xs text-muted-foreground">
-              <p>{fmt(row.procurement.purchaseOrderCount)} OC · {fmt(row.procurement.supplierCount)} proveedor(es)</p>
-              <p>Cantidad histórica: {fmt(row.procurement.totalQuantityPurchased)} {row.unit || ''}</p>
-              <p>Última compra: {row.procurement.lastPurchaseDate || 'Sin fecha'} · costo medio {fmt(row.procurement.weightedAverageUnitCost)}</p>
-            </div>
-          ) : <p className="mt-2 text-xs text-muted-foreground">Sin historial de compras canónico para este producto.</p>}
-        </div>
-      </div>
-
-      <div className="border-t px-4 py-4">
-        <div className="flex items-start gap-2 rounded-md border bg-muted/20 p-3">
-          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
-          <p className="text-xs leading-5 text-muted-foreground">
-            Aprobar significa aceptar la evidencia Laudus para este caso. Rechazar significa que la evidencia no debe adoptarse. En ambos casos la razón queda guardada para aprender y programar futuras reglas automáticas.
-          </p>
-        </div>
-
-        <div className="mt-3">
-          <Input
-            value={reason}
-            onChange={(event) => setReason(event.target.value)}
-            placeholder="Razón obligatoria: conteo físico, movimiento faltante, dato Laudus incorrecto, etc."
-            disabled={!data?.canDecide || Boolean(saving)}
-          />
-        </div>
-
-        {message ? <p className="mt-2 text-xs text-muted-foreground">{message}</p> : null}
-
-        <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:justify-end">
-          <Button
-            type="button"
-            variant="outline"
-            disabled={!data?.canDecide || Boolean(saving) || reason.trim().length < 5}
-            onClick={() => void decide('reject')}
-          >
-            <XCircle className="mr-2 h-4 w-4" />
-            {saving === 'reject' ? 'Registrando…' : 'Rechazar'}
-          </Button>
-          <Button
-            type="button"
-            disabled={!data?.canDecide || Boolean(saving) || reason.trim().length < 5}
-            onClick={() => void decide('approve')}
-          >
-            <CheckCircle2 className="mr-2 h-4 w-4" />
-            {saving === 'approve' ? 'Registrando…' : 'Aprobar'}
-          </Button>
-        </div>
-
-        {!data?.canDecide ? (
-          <p className="mt-2 text-right text-xs text-muted-foreground">Sólo el Jefe de Bodega o administración puede resolver estos casos.</p>
-        ) : null}
-      </div>
-    </section>
-  );
+          </details>
+        </article>:<p className="self-start rounded-lg border p-4 text-sm text-muted-foreground">El caso seleccionado ya no está en la lista. Selecciona otro material.</p>}
+      </div>}
+    </>}
+  </section>;
 }

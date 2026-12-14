@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { resolveAuthContext } from '@/lib/api/auth-session';
+import { getModuleAccessLevel, MODULE_KEYS } from '@/lib/api/module-access';
 import { getSupabaseServerClient } from '@/lib/supabase-server';
+import { LAPATAGUA_ORGANIZATION_ID } from '@/lib/api/lapatagua-eecc-portal';
 
 export const dynamic = 'force-dynamic';
 
@@ -8,6 +10,12 @@ export const dynamic = 'force-dynamic';
 export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const auth = await resolveAuthContext(request);
   if (!auth) return NextResponse.json({ error: 'No autenticado' }, { status: 401 });
+  if ((auth.organizationId || auth.user.organization_id) !== LAPATAGUA_ORGANIZATION_ID) return NextResponse.json({ error: 'Sin acceso a esta organización' }, { status: 403 });
+  const [legal, hse] = await Promise.all([
+    getModuleAccessLevel(auth.user.id, auth.role, MODULE_KEYS.LEGAL_EECC),
+    getModuleAccessLevel(auth.user.id, auth.role, MODULE_KEYS.HSE_DOCUMENTACION),
+  ]);
+  if (legal === 'SR' && hse === 'SR') return NextResponse.json({ error: 'Sin permiso sobre la carpeta' }, { status: 403 });
 
   const { id } = await params;
   const supabase = getSupabaseServerClient();

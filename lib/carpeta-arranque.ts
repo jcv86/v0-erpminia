@@ -34,6 +34,9 @@ export function normalizeRut(value: unknown) {
   return String(value ?? '').trim().replace(/\s+/g, '');
 }
 
+export const IAS_PORTAL_RUT = '782624083';
+export const IAS_PORTAL_REVIEWER_EMAIL = 'eliasfernandez@lapatagua.cl';
+
 export function normalizeRutDigits(value: unknown) {
   return String(value ?? '')
     .toUpperCase()

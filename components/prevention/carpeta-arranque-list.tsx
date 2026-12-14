@@ -9,7 +9,7 @@ import {
 } from '@/components/ui/dialog';
 import {
   CheckCircle2, AlertCircle, Clock, CircleDot,
-  ChevronDown, ChevronUp, Download, Send, Loader2, FileText,
+  ChevronDown, ChevronUp, Download, Eye, Send, Loader2, FileText,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 // Tipos
@@ -78,6 +78,43 @@ function ReviewDots({ l1, l2 }: { l1: DocSlot['l1_status']; l2: DocSlot['l2_stat
     </div>
   );
 }
+function documentUrl(carpetaId: string, slotIndex: number) {
+  return `/api/carpeta-arranque/${carpetaId}/download?slot=${slotIndex}`;
+}
+
+function DocumentPreview({ doc, carpetaId }: { doc: DocSlot; carpetaId: string }) {
+  const [expanded, setExpanded] = useState(false);
+  const source = documentUrl(carpetaId, doc.slot_index);
+  const isPdf = doc.file_name?.toLowerCase().endsWith('.pdf');
+
+  return (
+    <div className="space-y-2">
+      <div className="flex flex-wrap gap-2">
+        {isPdf && (
+          <Button type="button" size="sm" variant="outline" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+            <Eye className="mr-1 h-4 w-4" />
+            {expanded ? 'Ocultar vista previa' : 'Vista previa'}
+          </Button>
+        )}
+        <Button asChild size="sm" variant="ghost">
+          <a href={`${source}&download=1`} target="_blank" rel="noopener noreferrer">
+            <Download className="mr-1 h-4 w-4" /> Descargar archivo
+          </a>
+        </Button>
+      </div>
+      {!isPdf && <p className="text-xs text-muted-foreground">Descarga el archivo para revisarlo.</p>}
+      {expanded && (
+        <iframe
+          src={`${source}&preview=1`}
+          title={`Vista previa de ${doc.documento_nombre}`}
+          referrerPolicy="no-referrer"
+          className="h-[50vh] w-full rounded-md border"
+        />
+      )}
+    </div>
+  );
+}
+
 // Modal de Revisión
 interface ReviewState {
   slot_index: number;
@@ -143,13 +180,13 @@ function ReviewModal({
   };
   return (
     <Dialog open onOpenChange={onClose}>
-      <DialogContent className="max-w-2xl max-h-[85vh] flex flex-col">
+      <DialogContent className="max-w-4xl max-h-[90vh] flex flex-col">
         <DialogHeader>
           <DialogTitle>
             Revisión Nivel {level} - {carpeta.empresa_nombre}
           </DialogTitle>
           <p className="text-sm text-muted-foreground">
-            Marca cada documento como <strong>Cumple</strong> o <strong>No Cumple</strong>.
+            Abre el documento y selecciona <strong>Aprobar</strong> o <strong>Rechazar</strong>.
             Las observaciones son obligatorias al rechazar.
           </p>
           {level === 1 ? <a href="/dashboard/legal/aplicabilidad-eecc" target="_blank" rel="noopener noreferrer" className="inline-flex w-fit text-sm font-medium text-primary underline underline-offset-4">Verificar requisitos aplicables antes de aprobar ↗</a> : null}
@@ -189,7 +226,7 @@ function ReviewModal({
                           : 'border-border hover:border-green-500 hover:text-green-500'
                       )}
                     >
-                      Cumple
+                      Aprobar
                     </button>
                     <button
                       type="button"
@@ -201,10 +238,11 @@ function ReviewModal({
                           : 'border-border hover:border-red-500 hover:text-red-500'
                       )}
                     >
-                      No Cumple
+                      Rechazar
                     </button>
                   </div>
                 </div>
+                {doc.file_path && <DocumentPreview doc={doc} carpetaId={carpeta.id} />}
                 {rev.status === 'no_cumple' && (
                   <Textarea
                     placeholder="Observacion obligatoria (ej: Falta firma en el documento)"
@@ -433,19 +471,15 @@ export default function CarpetaArranqueList({ status }: { status: string }) {
                               <Button size="sm" variant="outline" onClick={() => setReviewing({ carpeta, level: 1, slotIndex: doc.slot_index })}>Revisar documento</Button>
                             )}
                             {doc.file_path && (
-                              <button
+                              <a
                                 className="text-muted-foreground hover:text-primary transition-colors"
-                                title="Descargar"
-                                onClick={async () => {
-                                  const res = await fetch(`/api/carpeta-arranque/${carpeta.id}/downloadslot=${doc.slot_index}`, { credentials: 'include' });
-                                  if (res.ok) {
-                                    const { url } = await res.json();
-                                    window.open(url, '_blank');
-                                  }
-                                }}
+                                aria-label={`Descargar ${doc.documento_nombre}`}
+                                href={`${documentUrl(carpeta.id, doc.slot_index)}&download=1`}
+                                target="_blank"
+                                rel="noopener noreferrer"
                               >
                                 <Download className="h-3.5 w-3.5" />
-                              </button>
+                              </a>
                             )}
                           </div>
                         </div>

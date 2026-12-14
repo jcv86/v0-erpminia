@@ -1,5 +1,5 @@
 {
-  "buildCommand": "npm run build",
+  "buildCommand": "pnpm build",
   "crons": [
     {
       "path": "/api/cron/maintenance-analytics-daily",
@@ -56,6 +56,14 @@
     {
       "path": "/api/cron/laudus-recovery",
       "schedule": "50 * * * *"
+    },
+    {
+      "path": "/api/cron/patagua-reconcile",
+      "schedule": "0,15,30,45 * * * *"
+    },
+    {
+      "path": "/api/cron/weather-capture",
+      "schedule": "18 * * * *"
     }
   ]
 }

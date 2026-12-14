@@ -19,7 +19,14 @@ test('passive history runs from a guarded server-only scheduled route', () => {
 test('backfill is tenant-scoped, bounded, and rechecks approved groups', () => {
   const worker = file('lib/messages/greenapi-history-sync.ts');
   assert.match(worker, /MAX_GROUPS_PER_RUN = 4/);
-  assert.match(worker, /HISTORY_LIMIT = 100/);
+  const policy=file('lib/messages/greenapi-history-window.mjs');
+  assert.match(policy, /HISTORY_LIMIT = 100/);
+  assert.match(policy, /HISTORY_RECENT_LIMIT = 50/);
+  assert.match(policy, /HISTORY_EXPANDED_LIMIT = 400/);
+  assert.match(worker, /shouldExpandHistory/);
+  assert.match(worker, /isExcludedMotilWhatsappGroup\(group.chat_id\)/);
+  assert.match(worker, /patch\.eq\('history_checked_at',current.history_checked_at\)/);
+  assert.match(worker, /patch\.is\('history_checked_at',null\)/);
   assert.match(worker, /\.eq\('instance_id', instanceId\)/);
   assert.match(worker, /\.eq\('enabled', true\)/);
   assert.match(worker, /group_recheck_failed/);
@@ -54,4 +61,17 @@ test('history respects provider one-request-per-second and handles a single 429 
   assert.match(source, /setTimeout\(resolve, 2200\)/);
   assert.match(source, /greenRequest\('getChatHistory'/);
   assert.doesNotMatch(source, /sendMessage|sendFileByUrl/);
+});
+
+test('manual and automatic history share the bounded reconciler without exposing the provider checkpoint', () => {
+  const api=file('app/api/admin/whatsapp/route.ts');
+  const worker=file('lib/messages/greenapi-history-sync.ts');
+  const page=file('app/dashboard/admin/whatsapp/page.tsx');
+  assert.match(api,/syncGreenApiHistoryGroup\(group,createHistoryReader\(deadline\)/);
+  assert.match(worker,/syncGreenApiHistoryGroup\(group,read,/);
+  assert.match(api,/const \{history_sync_state,\.\.\.visible\}=group/);
+  assert.match(api,/publicHistoryState\(history_sync_state\)/);
+  assert.doesNotMatch(page,/Se alcanzó el límite de 100 mensajes consultados/);
+  assert.match(page,/Verificación atrasada/);
+  assert.match(page,/Posible brecha de historial/);
 });

@@ -3,6 +3,7 @@ export const dynamic = 'force-dynamic';
 import { NextRequest, NextResponse } from 'next/server';
 import { getOrganizationContext } from '@/lib/api/organization-context';
 import { getRoleKpiChange } from '@/lib/executive/role-kpi-change';
+import { getExecutivePortalForIdentity } from '@/lib/executive-portal-config';
 import { GET as getGenericArea } from '@/app/api/mi-area/route';
 import { GET as getWarehouse } from '@/app/api/mi-area/bodega/route';
 import { GET as getAdministration } from '@/app/api/mi-area/administracion/route';
@@ -11,6 +12,7 @@ import { GET as getDrilling } from '@/app/api/mi-area/sondaje/route';
 import { GET as getMaintenanceDepartment } from '@/app/api/mi-area/mantencion-departamento/route';
 import { GET as getMaintenanceTechnical } from '@/app/api/mi-area/mantencion-tecnica/route';
 import { GET as getHr } from '@/app/api/mi-area/rrhh/route';
+import { GET as getTopography } from '@/app/api/produccion/topografia/route';
 
 function normalize(value?: string | null) {
   return String(value || '').trim().toUpperCase();
@@ -266,6 +268,7 @@ export async function GET(request: NextRequest) {
 
   let response: Response;
   if (normalized === 'JEFE BODEGA') response = await getWarehouse(request);
+  else if (normalized === 'JEFE ING. PLA MINA') response = await getTopography(request);
   else if (normalized === 'JEFE ADM.') response = await getAdministration(request);
   else if (normalized === 'JEFE GEÓLOGIA') response = await getGeology(request);
   else if (normalized === 'JEFE SONDAJE') response = await getDrilling(request);
@@ -276,6 +279,52 @@ export async function GET(request: NextRequest) {
 
   if (!response.ok) return response;
   const data = await response.json();
+
+  const identityPortal = getExecutivePortalForIdentity(context.role, cargoName);
+  if (identityPortal?.key === 'mine_planning') {
+    const summary = data.summary || {};
+    const planPeriod = data.planPeriod || { status: 'missing', canUseAsCurrent: false };
+    const readiness = data.readiness || {};
+    const reports = readiness.reports || {};
+    const fmt = (value: unknown, digits = 1) => {
+      const numeric = value == null ? null : Number(value);
+      return numeric == null || !Number.isFinite(numeric) ? '—' : numeric.toLocaleString('es-CL', { maximumFractionDigits: digits });
+    };
+    const signals = [
+      !planPeriod.canUseAsCurrent ? {
+        level: 'watch' as const, code: 'mine_plan_period', title: 'Plan mensual sin vigencia actual',
+        detail: `Estado del período: ${planPeriod.status}. El plan se muestra sólo como referencia hasta contar con un período vigente.`,
+      } : null,
+      !data.intelligenceStatus?.actualAdvanceCanonical ? {
+        level: 'watch' as const, code: 'mine_survey_source', title: 'Falta medición topográfica canónica',
+        detail: 'El avance planificado se conserva separado del avance real; aún no hay levantamientos canónicos para compararlos.',
+      } : null,
+      Number(reports.statusCounts?.review || 0) > 0 ? {
+        level: 'watch' as const, code: 'mine_drilling_review', title: 'Fuentes de perforación pendientes de revisión',
+        detail: `${Number(reports.statusCounts.review).toLocaleString('es-CL')} registro(s) de origen requieren conciliación documental. No se tratan como avance validado.`,
+      } : null,
+    ].filter(Boolean);
+    return NextResponse.json({
+      portal: identityPortal,
+      user: { id: context.userId, name: context.userName, role: context.role, cargo: cargoName },
+      status: signals.some((item) => item?.level === 'watch') ? 'watch' : 'stable',
+      metrics: [
+        { label: 'Vigencia del plan', value: planPeriod.canUseAsCurrent ? 'Vigente' : String(planPeriod.status || '—') },
+        { label: 'Sectores canónicos', value: fmt(summary.canonicalSectors, 0) },
+        { label: 'Partidas del plan', value: fmt(summary.planLines, 0) },
+        { label: 'Avance planificado', value: summary.plannedAdvanceM == null ? '—' : `${fmt(summary.plannedAdvanceM)} m` },
+        { label: 'Avance topográfico real', value: summary.actualAdvanceM == null ? 'Sin fuente' : `${fmt(summary.actualAdvanceM)} m` },
+        { label: 'Comparación plan/real', value: readiness.comparisonReady ? 'Fuentes verificadas' : 'Pendiente' },
+      ],
+      signals,
+      interpretation: [
+        { level: 'info', title: 'Plan y ejecución se leen por separado', detail: 'Las toneladas, metros y metas del plan no representan extracción ni levantamiento ejecutado.' },
+        { level: readiness.comparisonReady ? 'info' : 'watch', title: readiness.comparisonReady ? 'Fuentes preparadas para comparación' : 'La conciliación todavía requiere evidencia', detail: readiness.note || 'La comparación requiere vigencia, sectores conciliados y fuente topográfica canónica.' },
+      ],
+      change: { available: false, note: 'Todavía no hay dos cortes topográficos canónicos comparables.', items: [] },
+      source: 'production_monthly_plans + production_monthly_plan_lines + production_mine_sectors + production_drilling_source_reports',
+    });
+  }
 
   const portalKey = String(data.portal?.key || '');
   const maintenancePortalKeys = new Set(['maintenance', 'maintenance_equipment', 'maintenance_fleet']);

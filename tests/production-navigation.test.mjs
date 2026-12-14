@@ -27,7 +27,11 @@ test('drilling stays inside Produccion while geology owns the geological drill-h
     /href: '\/dashboard\/produccion\/sondaje', label: 'Perforación'/,
     'Operational drilling must remain available inside Produccion without presenting a second geology domain',
   );
-  assert.match(productionLayout, /label: 'Perforación'.*lane: 'flow'.*step: 3/);
+  assert.match(productionLayout, /href: '\/dashboard\/produccion\/minas', label: 'Producción diaria'.*lane: 'flow'.*step: 2.*moduleKey: 'prod_operaciones'/);
+  assert.match(productionLayout, /label: 'Mina \/ Sector'.*lane: 'flow'.*step: 3/);
+  assert.match(productionLayout, /label: 'Perforación'.*lane: 'flow'.*step: 4/);
+  assert.match(productionLayout, /label: 'Transporte'.*lane: 'flow'.*step: 5/);
+  assert.match(productionLayout, /label: 'Planta \/ Metalurgia'.*lane: 'flow'.*step: 6/);
   assert.match(productionLayout, /label: 'Geología'.*lane: 'technical'/);
   assert.match(productionLayout, /Flujo operacional de Producción/);
   assert.match(productionLayout, /Control técnico de Producción/);

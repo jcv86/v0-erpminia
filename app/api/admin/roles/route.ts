@@ -35,7 +35,7 @@ export async function PUT(request: NextRequest) {
 
   return NextResponse.json(
     {
-      error: 'La edición directa de la matriz está deshabilitada. Crea una solicitud de cambio y completa las aprobaciones de Jefatura de Área y Gerencia.',
+      error: 'La edición directa de la matriz está deshabilitada. Crea una solicitud de cambio y completa la aprobación que corresponda.',
       code: 'DIRECT_ROLE_MATRIX_WRITE_DISABLED',
     },
     { status: 410 },

@@ -63,7 +63,7 @@ test('the API scopes to authenticated assignee and returns all active dates with
   const api = read('app/api/maintenance/my-work/route.ts');
   assert.match(api, /requireModuleAccess\(request, MODULE_KEYS.MANT_OPERACIONES\)/);
   assert.match(api, /\.eq\('organization_id', context.organizationId\)/);
-  assert.match(api, /\.eq\('assigned_person_id', person.id\)/);
+  assert.match(api, /\.eq\('assigned_person_id', resolvedPerson.id\)/);
   assert.match(api, /\.in\('status', \['open', 'assigned', 'pending', 'planned', 'in_progress'\]\)/);
   assert.match(api, /\.limit\(200\)/);
   assert.doesNotMatch(api, /\.lte\('scheduled_date'/);
@@ -82,8 +82,10 @@ test('critical suggestion never silently pauses work; changing active OT require
   assert.match(detail, /runningElsewhere/);
   assert.match(detail, /switchComment\.trim\(\)/);
   assert.match(detail, /comment\.length < 5/);
-  assert.match(detail, /action: 'pause'/);
-  assert.match(detail, /await refreshAssignedWork\(\)/);
+  assert.match(detail, /\/api\/maintenance\/work-orders\/\$\{workOrderId\}\/switch/);
+  assert.match(detail, /fromWorkOrderId: runningElsewhere\.id/);
+  assert.match(detail, /Promise\.all\(\[refreshAssignedWork\(\), onWorkOrderChange\(\), mutate\(\)\]\)/);
+  assert.match(detail, /Pausar OT actual e iniciar esta/);
   assert.match(detail, /'Entró una OT más crítica'/);
   assert.match(detail, /toast.warning/);
   assert.match(timer, /findOtherRunningWorkOrder\(context, workOrderId\)/);

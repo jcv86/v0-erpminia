@@ -8,7 +8,18 @@ import { Input } from '@/components/ui/input';
 import { WhatsappFindingReview } from '@/components/whatsapp/whatsapp-finding-review';
 import { WhatsappOperationalLog } from '@/components/whatsapp/whatsapp-operational-log';
 import { WhatsappTriageInbox } from '@/components/whatsapp/whatsapp-triage-inbox';
-type Group={id?:string;chatId?:string;chat_id?:string;name?:string;display_name?:string;enabled?:boolean;last_received_at?:string|null};
+import { MetalReprocessPanel } from '@/components/whatsapp/metal-reprocess-panel';
+type HistoryState={coverage:'overlap'|'baseline'|'gap_possible';inserted:number;existing:number;skipped:number;window_limit:number;expansion_deferred:boolean};
+type Group={id?:string;chatId?:string;chat_id?:string;name?:string;display_name?:string;enabled?:boolean;last_received_at?:string|null;history_checked_at?:string|null;history_state?:HistoryState|null};
+function historyStatus(group:Group|undefined){
+  if(!group?.history_checked_at||!group.history_state)return 'Sin verificación registrada';
+  const time=Date.parse(group.history_checked_at);
+  if(!Number.isFinite(time))return 'Sin verificación registrada';
+  const label=group.history_state.coverage==='gap_possible'?'Brecha por revisar':
+    Date.now()-time>30*60*1000?'Verificación atrasada':
+    group.history_state.coverage==='overlap'?'Ventana reciente conciliada':'Punto de control inicial';
+  return label+' · '+new Date(time).toLocaleString('es-CL');
+}
 type GroupDiscovery={total:number;truncated:boolean;sources:{chats:boolean;contacts:boolean}};
 type Report={report_date:string;status:string;message_count:number;summary:string;truncated:boolean;findings:any[];source_scope_stale?:boolean};
 type Evidence={id:string;group_id:string;message_id:number;download_status:string;scan_status:string;download_error_code?:string|null;scan_error_code?:string|null;mime_type?:string|null;original_file_name?:string|null;size_bytes?:number|null;created_at:string;downloaded_at?:string|null};
@@ -61,11 +72,18 @@ export default function WhatsappAdminPage() {
     setBusy('history');setError('');setHistoryResults([]);
     const results:string[]=[];
     try {
+      let requested=0;
       for(const group of groups.filter(g=>g.enabled)){
         const name=group.display_name||'Grupo';
+        if(requested++>0)await new Promise<void>(resolve=>setTimeout(resolve,1350));
         try{
           const result=await call({action:'history',chatId:group.chat_id});
-          results.push(`${name}: ${result.inserted} nuevos, ${result.existing} ya guardados, ${result.skipped} omitidos.${result.limited?' Se alcanzó el límite de 100 mensajes consultados.':''}`);
+          const state=result.history_state as HistoryState|undefined;
+          const summary=result.inserted>0?`${result.inserted} mensajes nuevos`:'Sin mensajes nuevos';
+          const coverage=state?.coverage==='gap_possible'?'Posible brecha de historial; se conserva el punto de control.':
+            state?.coverage==='overlap'?'Ventana reciente conciliada.':state?.coverage==='baseline'?'Punto de control inicial; historial previo no certificado.':'Cobertura no confirmada.';
+          results.push(`${name}: ${summary}. ${coverage}${state?.skipped?` ${state.skipped} descartes por reglas de origen.`:''}`);
+          setGroups(previous=>previous.map(g=>g.id===group.id?{...g,history_checked_at:result.checked_at,history_state:state??null}:g));
         }catch(e){results.push(`${name}: ${e instanceof Error?e.message:'Error al recuperar'}. Puedes reintentar.`)}
         setHistoryResults([...results]);
       }
@@ -116,11 +134,11 @@ export default function WhatsappAdminPage() {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div><h2 className="text-lg font-semibold">Grupos autorizados</h2><p className="text-sm text-muted-foreground">{configured?'Instancia configurada. Selecciona los grupos a sincronizar.':'Faltan credenciales privadas de Green API en Vercel.'}</p></div>
           <div className="flex flex-wrap gap-2">
-            {groups.some(g=>g.enabled)&&<Button onClick={()=>void recoverHistory()} disabled={!configured||Boolean(busy)}>{busy==='history'?'Recuperando…':'Recuperar mensajes'}</Button>}
+            {groups.some(g=>g.enabled)&&<Button onClick={()=>void recoverHistory()} disabled={!configured||Boolean(busy)}>{busy==='history'?'Verificando…':'Sincronizar ahora'}</Button>}
             <Button variant={groups.some(g=>g.enabled)?'outline':'default'} onClick={()=>void discover()} disabled={!configured||Boolean(busy)}><RefreshCw className="mr-2 h-4 w-4"/>Buscar grupos</Button>
           </div>
         </div>
-        {groups.some(g=>g.enabled)&&<p className="text-xs text-muted-foreground">Consulta hasta 100 mensajes recientes por grupo habilitado y guarda los recibidos sin duplicarlos. El historial disponible depende de Green API. No descarga archivos adjuntos.</p>}
+        {groups.some(g=>g.enabled)&&<p className="text-xs text-muted-foreground">Recibe mensajes automáticamente y verifica el historial disponible cada 15 minutos. Amplía la consulta si falta el punto de control, sin duplicar mensajes. Los adjuntos se recuperan por separado.</p>}
         {historyResults.length>0&&<ul role="status" aria-live="polite" className="space-y-1 rounded-lg border p-4 text-sm">{historyResults.map((result,i)=><li key={i}>{result}</li>)}</ul>}
         {discovery ? <p role="status" className="text-sm text-muted-foreground">
           GREEN-API: {discovery.total} grupos encontrados
@@ -140,7 +158,7 @@ export default function WhatsappAdminPage() {
             const stored=groups.find(x=>x.chat_id===id);
             const enabled=stored?.enabled||false;
             return <div key={id} className="flex flex-wrap items-center justify-between gap-3 p-4">
-              <div className="flex items-center gap-3"><MessageSquare className="h-4 w-4 text-muted-foreground"/><div><p className="font-medium">{g.name||g.display_name}</p><p className="text-xs text-muted-foreground">{enabled?'Sincronización permitida':'No se sincroniza'}{enabled&&<span className="block">{stored?.last_received_at?`Última ingesta: ${new Date(stored.last_received_at).toLocaleString('es-CL')}`:'Sin mensajes almacenados aún'}</span>}</p></div></div>
+              <div className="flex items-center gap-3"><MessageSquare className="h-4 w-4 text-muted-foreground"/><div><p className="font-medium">{g.name||g.display_name}</p><p className="text-xs text-muted-foreground">{enabled?'Sincronización permitida':'No se sincroniza'}{enabled&&<span className="block">{stored?.last_received_at?`Última ingesta: ${new Date(stored.last_received_at).toLocaleString('es-CL')}`:'Sin mensajes almacenados aún'}</span>}{enabled&&<span className="block">{historyStatus(stored)}{stored?.history_state&&` · ${stored.history_state.inserted} nuevos en última consulta`}</span>}</p></div></div>
               <Button variant={enabled?'outline':'default'} disabled={Boolean(busy)} onClick={()=>void toggle(g,!enabled)}>{busy===id?'Guardando…':enabled?'Desactivar':'Activar'}</Button>
             </div>;
           })}
@@ -172,6 +190,7 @@ export default function WhatsappAdminPage() {
         <div><h2 className="text-lg font-semibold">Evidencias de WhatsApp</h2>
           <p className="text-sm text-muted-foreground">Fotos, documentos y archivos originales protegidos. Las tablas leídas por IA quedan pendientes de revisión humana.</p>
         </div>
+        {evidenceConfigured&&groups.some(g=>g.enabled&&g.display_name?.trim().toLowerCase()==='planta patagua')?<MetalReprocessPanel/>:null}
         {!evidenceConfigured?<p className="rounded-lg border p-4 text-sm text-muted-foreground">La biblioteca de evidencias aún no está habilitada en este entorno.</p>:
         !evidence.length?<p className="rounded-lg border p-4 text-sm text-muted-foreground">Aún no hay adjuntos registrados.</p>:
         <div className="overflow-x-auto rounded-lg border">

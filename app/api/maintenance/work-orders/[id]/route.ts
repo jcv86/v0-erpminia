@@ -7,7 +7,7 @@ import { requireOperationalMaintenanceWorkOrder } from '@/lib/maintenance/work-o
 import { requireAssignedMaintenanceExecution } from '@/lib/maintenance/work-order-execution-access';
 import { findOtherRunningWorkOrder } from '@/lib/maintenance/other-running-work-order';
 import { getWorkOrderReleaseReadiness } from '@/lib/maintenance/work-order-release-readiness';
-import { resolveWorkshopHeadScope, workshopSiteFromRoleTitle } from '@/lib/maintenance/workshop-site-scope';
+import { filterAssigneesForWorkshop, resolveWorkshopHeadScope, workshopSiteFromRoleTitle } from '@/lib/maintenance/workshop-site-scope';
 
 type WorkOrderPatchPayload = {
   status?: string;
@@ -69,7 +69,8 @@ async function loadAssignees(context: Awaited<ReturnType<typeof getOrganizationC
     .not('profile_id', 'is', null)
     .order('full_name');
   if (error) throw error;
-  return data || [];
+  const workshopScope = await resolveWorkshopHeadScope(context);
+  return filterAssigneesForWorkshop(workshopScope, data || []);
 }
 
 async function resolveAssignee(context: Awaited<ReturnType<typeof getOrganizationContext>> & { ok: true }, personId: string) {
@@ -248,6 +249,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
         return NextResponse.json({
           error: 'Primero pausa ' + (other.work_order_number || 'la otra OT') + ' e indica el motivo antes de iniciar esta orden.',
           concurrentWorkOrderId: other.id,
+          concurrentTimerStartedAt: other.timer_start_time,
         }, { status: 409 });
       }
     }

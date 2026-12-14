@@ -2,7 +2,9 @@ export const dynamic = 'force-dynamic';
 
 import { NextRequest, NextResponse } from 'next/server';
 import { getOrganizationContext } from '@/lib/api/organization-context';
+import { getUserModuleAccess } from '@/lib/api/module-access';
 import { loadPersonalMaintenanceTasks } from '@/lib/maintenance/personal-work-order-inbox';
+import { loadGeologyReviewedRoleTasks } from '@/lib/geology/reviewed-role-actions';
 
 type RoleTask = {
   organization_id: string;
@@ -114,6 +116,22 @@ function resolveTaskRoute(task: RoleTask, reviewRoutes: Map<string, ReviewRouteR
 
   if ((kind === 'incident' || kind === 'inspection' || kind === 'risk') && rawId && rest.length === 0 && UUID_PATTERN.test(rawId)) {
     return `/dashboard/sostenibilidad/prevencion-riesgos/acciones/${kind}/${rawId}`;
+  }
+
+  if (kind === 'geology' && rawId === 'source_freshness') {
+    return '/dashboard/produccion/actualizar-fuentes/extraccion';
+  }
+
+  if (kind === 'geology' && rawId === 'current_plan') {
+    return '/dashboard/produccion/inteligencia';
+  }
+
+  if (kind === 'geology' && rawId === 'hole' && rest[0] && UUID_PATTERN.test(rest[0])) {
+    return `/dashboard/produccion/geologia?tab=holes&hole=${encodeURIComponent(rest[0])}`;
+  }
+
+  if (kind === 'geology' && rawId === 'mine_deviation') {
+    return '/dashboard/produccion/inteligencia';
   }
 
   if (kind === 'shipment_review' && rawId && rest.length === 0 && UUID_PATTERN.test(rawId)) {
@@ -310,6 +328,20 @@ export async function GET(request: NextRequest) {
   }
   const hasPrivateFinanceInbox = cargoName?.toUpperCase() === 'JEFE ADM.';
 
+  let geologyReviewedTasks: Awaited<ReturnType<typeof loadGeologyReviewedRoleTasks>> = [];
+  let geologyTaskSourceError = false;
+  try {
+    geologyReviewedTasks = await loadGeologyReviewedRoleTasks({
+      supabase: context.supabase,
+      organizationId: context.organizationId,
+      cargoId: profile.cargo_id,
+      cargoName,
+    });
+  } catch (error) {
+    geologyTaskSourceError = true;
+    console.error('[role-task-inbox] geology reviewed actions unavailable', error);
+  }
+
   if (coverageError) {
     console.warn('[role-task-inbox] coverage lookup failed; continuing with scoped task queries', coverageError);
   }
@@ -341,7 +373,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: 'No se pudo cargar tu bandeja operacional' }, { status: 500 });
   }
 
-  const baseRows = [...(actionableResult.data || []), ...(escalationResult.data || []), ...personalWorkOrderTasks] as unknown as Array<
+  const baseRows = [...(actionableResult.data || []), ...(escalationResult.data || []), ...personalWorkOrderTasks, ...geologyReviewedTasks] as unknown as Array<
     Omit<RoleTask, 'personal_status' | 'snoozed_until' | 'visible_now' | 'actions' | 'module_route' | 'urgency_label' | 'responsibility_label'>
   >;
 
@@ -404,8 +436,23 @@ export async function GET(request: NextRequest) {
     catalogByPrefix.set(row.task_prefix, list);
   }
 
+  const dataHealthModules: Record<string, string[]> = {
+    'data_health:inventory:negative_stock': ['bodega_inventario'],
+    'data_health:inventory:freshness': ['fin_compras'],
+    'data_health:maintenance:missing_asset': ['mant_operaciones'],
+    'data_health:production:freshness': ['prod_operaciones'],
+    'data_health:production:transport_freshness': ['prod_operaciones'],
+    'data_health:production:plant_freshness': ['prod_operaciones'],
+    'data_health:production:drilling_freshness': ['prod_sondaje_exploracion', 'prod_sondaje_produccion'],
+  };
+  const dataHealthRows = baseRows.filter((task) => task.task_key.startsWith('data_health:'));
+  const access = dataHealthRows.length ? await getUserModuleAccess(context.userId) : null;
   const nowMs = Date.now();
-  const rawTasks = baseRows.map((base) => {
+  const rawTasks = baseRows.filter((task) => {
+    if (!task.task_key.startsWith('data_health:')) return true;
+    const modules = dataHealthModules[task.task_key];
+    return task.responsibility === 'owner' && Boolean(task.role_action?.trim()) && Boolean(modules?.length && access?.hasCargo && modules.some((module) => access.access[module] === 'ED'));
+  }).map((base) => {
     const state = stateMap.get(base.task_key);
     const snoozedUntil = state?.snoozed_until || null;
     const visibleNow = !(state?.status === 'snoozed' && snoozedUntil && new Date(snoozedUntil).getTime() > nowMs);
@@ -456,5 +503,6 @@ export async function GET(request: NextRequest) {
     rawTaskCount: rawTasks.length,
     deduplicatedTaskCount: tasks.length,
     coverageAvailable: true,
+    coverageWarnings: geologyTaskSourceError ? ['geology_reviewed_actions_unavailable'] : [],
   });
 }

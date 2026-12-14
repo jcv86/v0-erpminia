@@ -215,7 +215,7 @@ export async function POST(request: NextRequest) {
       'auto_write=false',
     ].join(' | ');
 
-    const { error: updateError } = await context.supabase
+    const { data: updated, error: updateError } = await context.supabase
       .from('data_reconciliation_reviews')
       .update({
         status,
@@ -226,9 +226,11 @@ export async function POST(request: NextRequest) {
       })
       .eq('organization_id', context.organizationId)
       .eq('id', reviewId)
-      .eq('status', 'open');
+      .eq('status', 'open')
+      .select('id').maybeSingle();
 
     if (updateError) throw updateError;
+    if (!updated) return NextResponse.json({ error: 'Otra persona ya resolvió esta conciliación. Actualiza la lista.' }, { status: 409 });
 
     return NextResponse.json({
       ok: true,

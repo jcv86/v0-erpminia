@@ -14,7 +14,7 @@ export type PortalBlocker={area:string;title:string;detail:string};
 export type PortalDataQuality={code:string;title:string;detail:string;level:'info'|'watch'};
 export type PortalOperatingChain={code:string;from:string;to:string;status:'waiting'|'blocked'|'unresolved';title:string;detail:string;evidenceCount:number};
 export type PersonalPortalData={
-  portal:{label:string;title:string;areaPath?:string;actionLabel?:string;key:string};
+  portal:{label:string;title:string;areaPath?:string;actionLabel?:string;secondaryAction?:{label:string;path:string};key:string};
   user:{name?:string;role?:string;cargo?:string|null};
   status:'stable'|'watch'|'attention';
   metrics:PortalMetric[];
@@ -129,7 +129,7 @@ export function PersonalPortalView({data,eyebrow='Mi portal',description}:{data:
       <div className="mt-5">{data.change.available&&changes.length?<div className="grid gap-px overflow-hidden rounded-lg border bg-border sm:grid-cols-2 xl:grid-cols-4">{changes.map((item)=><ChangeCard key={item.label} item={item}/>)}</div>:<StatePanel tone="neutral" title="Comparación todavía no disponible" description={data.change.note} className="min-h-0 py-5"/>}</div>
     </section>
 
-    <footer className="flex flex-col gap-4 rounded-xl border bg-card p-5 sm:flex-row sm:items-center sm:justify-between"><div><p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">Trazabilidad</p><p className="mt-1 max-w-3xl text-xs leading-5 text-muted-foreground">Fuente: {data.source}</p></div>{data.portal.areaPath&&data.portal.actionLabel?<Button asChild className="w-full sm:w-auto"><Link href={data.portal.areaPath}>{data.portal.actionLabel}<ArrowRight className="h-4 w-4"/></Link></Button>:null}</footer>
+    <footer className="flex flex-col gap-4 rounded-xl border bg-card p-5 sm:flex-row sm:items-center sm:justify-between"><div><p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">Trazabilidad</p><p className="mt-1 max-w-3xl text-xs leading-5 text-muted-foreground">Fuente: {data.source}</p></div><div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">{data.portal.secondaryAction?<Button asChild variant="outline" className="w-full sm:w-auto"><Link href={data.portal.secondaryAction.path}>{data.portal.secondaryAction.label}<ArrowRight className="h-4 w-4"/></Link></Button>:null}{data.portal.areaPath&&data.portal.actionLabel?<Button asChild className="w-full sm:w-auto"><Link href={data.portal.areaPath}>{data.portal.actionLabel}<ArrowRight className="h-4 w-4"/></Link></Button>:null}</div></footer>
   </div>;
 }
 

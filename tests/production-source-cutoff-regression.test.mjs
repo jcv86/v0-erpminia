@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 
 const read=(path)=>readFileSync(new URL('../'+path,import.meta.url),'utf8');
+const apiReadSharedSource=()=>read('app/api/produccion/source-cutoff/route.ts');
 
 test('October mineral extraction is an independent read-only, tenant-scoped source',()=>{
   const api=read('app/api/produccion/source-cutoff/route.ts');
@@ -14,9 +15,12 @@ test('October mineral extraction is an independent read-only, tenant-scoped sour
   assert.match(api,/\.eq\('semantic_status','source_reported'\)/);
   assert.match(api,/extraction_actual_peumo/);
   assert.match(api,/extraction_actual_don_jaime/);
-  assert.match(api,/stock_week_consumption_plant/);
-  assert.match(api,/stock_week_transport_total/);
-  assert.match(api,/snapshot_balance/);
+  const shared=read('lib/production/stock-reconciliation.mjs');
+  assert.match(api,/summarizeStockPeriod\(stock,stockDoc\)/);
+  assert.match(shared,/stock_week_consumption_plant/);
+  assert.match(shared,/stock_week_transport_total/);
+  assert.match(shared,/stock_plant_balance_snapshot/);
+  assert.match(shared,/independentReceiptVerified:false/);
   assert.match(api,/source_reported/);
   assert.doesNotMatch(api,/\.insert\(|\.update\(|\.upsert\(|\.delete\(|\.rpc\(/);
   assert.doesNotMatch(api,/production_metallurgy_results|production_plant_shifts/);
@@ -25,7 +29,9 @@ test('October mineral extraction is an independent read-only, tenant-scoped sour
 test('source panel labels new extraction correctly, preserving old assay dates',()=>{
   const ui=read('components/production/plant-source-cutoff.tsx');
   const page=read('components/production/plant-metallurgy-dashboard.tsx');
-  assert.match(ui,/Datos hasta:/);
+  assert.match(ui,/Extracción:/);
+  assert.match(ui,/Stock:/);
+  assert.match(apiReadSharedSource(),/readMinasStockSource\(ctx\)/);
   assert.match(ui,/Mineral extraído a planta/);
   assert.match(ui,/Extracción de mina, no mineral tratado/);
   assert.match(ui,/Los datos de planta se muestran aparte/);
