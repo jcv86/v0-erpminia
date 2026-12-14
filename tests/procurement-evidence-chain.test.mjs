@@ -47,3 +47,14 @@ test('unconfirmed source coverage and missing counts never become a reported zer
   assert.doesNotMatch(component, /Number\(data\?\.[^;]+ \|\| 0\)/);
   assert.match(route, /'Cache-Control': 'private, no-store'/);
 });
+
+test('samples reuse exact state counts and preserve the independent source identities', () => {
+  assert.match(route, /Promise\.all\(matchStatuses\.map\(readOperationalCase\)\)/);
+  assert.match(route, /Promise\.all\(paymentStatuses\.map\(readFinancialCase\)\)/);
+  assert.match(route, /\.eq\('organization_id', org\)\.eq\('order_id', page\.row\.order_id\)/);
+  assert.match(route, /credit_adjustment/);
+  assert.match(route, /samples: \{ operational: operationalCases, financial: financialCases \}/);
+  assert.match(component, /Sin vínculo MOTIL verificado/);
+  assert.match(component, /Sin filas de este estado/);
+  assert.match(component, /Ajuste, no pago/);
+});
