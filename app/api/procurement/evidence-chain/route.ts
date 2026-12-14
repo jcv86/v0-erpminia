@@ -3,6 +3,7 @@ export const dynamic = 'force-dynamic';
 import { NextRequest, NextResponse } from 'next/server';
 import { getOrganizationContext } from '@/lib/api/organization-context';
 import { MODULE_KEYS, requireModuleAccess } from '@/lib/api/module-access';
+import { readEvidenceSample, projectOperationalSample, projectLaudusSample } from '@/lib/procurement/evidence-sample.mjs';
 
 type CountResult = { count: number | null; error: { message: string } | null };
 
@@ -25,6 +26,36 @@ export async function GET(request: NextRequest) {
   try {
     const db = context.supabase;
     const org = context.organizationId;
+    const matchStatuses = ['matched', 'exception', 'rejected', 'pending_receipt'] as const;
+    const paymentStatuses = ['paid', 'partially_paid', 'unpaid', 'credit_adjustment'] as const;
+
+    const readOperationalCase = async (status: typeof matchStatuses[number]) => {
+      const result = await db.from('procurement_three_way_match_summary_v1')
+        .select('invoice_id,invoice_number,order_id,order_number,match_status,exception_line_count,pending_receipt_line_count', { count: 'exact' })
+        .eq('organization_id', org).eq('match_status', status)
+        .order('invoice_id').limit(1);
+      const page = readEvidenceSample<Parameters<typeof projectOperationalSample>[0]>(result, row => row.match_status === status && Boolean(row.invoice_id));
+      if (!page.row) return { status, count: page.count, sample: null };
+      let receipt: Parameters<typeof projectOperationalSample>[1] = null;
+      if (page.row.order_id) {
+        const result = await db.from('procurement_operational_receipts')
+          .select('id,order_id,receipt_number,received_at')
+          .eq('organization_id', org).eq('order_id', page.row.order_id)
+          .order('received_at', { ascending: false, nullsFirst: false }).order('id').limit(1).maybeSingle();
+        if (result.error) throw new Error(result.error.message);
+        receipt = result.data;
+      }
+      return { status, count: page.count, sample: projectOperationalSample(page.row, receipt) };
+    };
+
+    const readFinancialCase = async (status: typeof paymentStatuses[number]) => {
+      const result = await db.from('laudus_purchase_invoice_payment_status_service_v1')
+        .select('purchase_invoice_external_id,doc_number,payment_status,currency', { count: 'exact' })
+        .eq('organization_id', org).eq('payment_status', status)
+        .order('purchase_invoice_external_id').limit(1);
+      const page = readEvidenceSample<Parameters<typeof projectLaudusSample>[0]>(result, row => row.payment_status === status && Boolean(row.purchase_invoice_external_id));
+      return { status, count: page.count, sample: page.row ? projectLaudusSample(page.row) : null };
+    };
 
     const [
       historicalOrders,
@@ -35,14 +66,9 @@ export async function GET(request: NextRequest) {
       supplierInvoices,
       approvedInvoices,
       rejectedInvoices,
-      matchedThreeWay,
-      exceptionThreeWay,
-      rejectedThreeWay,
-      pendingReceiptThreeWay,
+      operationalCases,
       laudusInvoices,
-      laudusPaid,
-      laudusPartiallyPaid,
-      laudusUnpaid,
+      financialCases,
     ] = await Promise.all([
       count(db.from('procurement_receipt_coverage_v1').select('purchase_order_id', { count: 'exact', head: true }).eq('organization_id', org).eq('receipt_state', 'historical_evidence')),
       count(db.from('procurement_receipt_coverage_v1').select('purchase_order_id', { count: 'exact', head: true }).eq('organization_id', org).eq('receipt_state', 'received')),
@@ -52,18 +78,17 @@ export async function GET(request: NextRequest) {
       count(db.from('procurement_supplier_invoices').select('id', { count: 'exact', head: true }).eq('organization_id', org)),
       count(db.from('procurement_supplier_invoices').select('id', { count: 'exact', head: true }).eq('organization_id', org).eq('status', 'approved')),
       count(db.from('procurement_supplier_invoices').select('id', { count: 'exact', head: true }).eq('organization_id', org).eq('status', 'rejected')),
-      count(db.from('procurement_three_way_match_summary_v1').select('invoice_id', { count: 'exact', head: true }).eq('organization_id', org).eq('match_status', 'matched')),
-      count(db.from('procurement_three_way_match_summary_v1').select('invoice_id', { count: 'exact', head: true }).eq('organization_id', org).eq('match_status', 'exception')),
-      count(db.from('procurement_three_way_match_summary_v1').select('invoice_id', { count: 'exact', head: true }).eq('organization_id', org).eq('match_status', 'rejected')),
-      count(db.from('procurement_three_way_match_summary_v1').select('invoice_id', { count: 'exact', head: true }).eq('organization_id', org).eq('match_status', 'pending_receipt')),
+      Promise.all(matchStatuses.map(readOperationalCase)),
       count(db.from('laudus_purchase_invoice_payment_status_service_v1').select('purchase_invoice_external_id', { count: 'exact', head: true }).eq('organization_id', org)),
-      count(db.from('laudus_purchase_invoice_payment_status_service_v1').select('purchase_invoice_external_id', { count: 'exact', head: true }).eq('organization_id', org).eq('payment_status', 'paid')),
-      count(db.from('laudus_purchase_invoice_payment_status_service_v1').select('purchase_invoice_external_id', { count: 'exact', head: true }).eq('organization_id', org).eq('payment_status', 'partially_paid')),
-      count(db.from('laudus_purchase_invoice_payment_status_service_v1').select('purchase_invoice_external_id', { count: 'exact', head: true }).eq('organization_id', org).eq('payment_status', 'unpaid')),
+      Promise.all(paymentStatuses.map(readFinancialCase)),
     ]);
+
+    const [matchedThreeWay, exceptionThreeWay, rejectedThreeWay, pendingReceiptThreeWay] = operationalCases.map(row => row.count);
+    const [laudusPaid, laudusPartiallyPaid, laudusUnpaid, creditAdjustments] = financialCases.map(row => row.count);
 
     return NextResponse.json({
       readOnly: true,
+      samples: { operational: operationalCases, financial: financialCases },
       operational: {
         orders: operationalOrders,
         receipts: operationalReceipts,
@@ -90,6 +115,7 @@ export async function GET(request: NextRequest) {
         paid: laudusPaid,
         partiallyPaid: laudusPartiallyPaid,
         unpaid: laudusUnpaid,
+        creditAdjustments,
         linkage: 'source_wide_only',
         semantics: 'Laudus invoice payment status is financial source evidence and is not deterministically attached to a MOTIL operational order unless an explicit trace exists',
       },

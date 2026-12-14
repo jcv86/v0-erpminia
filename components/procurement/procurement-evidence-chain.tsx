@@ -4,7 +4,20 @@ import useSWR from 'swr';
 import { AlertTriangle, CheckCircle2, Link2Off } from 'lucide-react';
 import { Card, CardContent } from '@/components/ui/card';
 
+type OperationalCase = {
+  status: string; count: number;
+  sample: { invoiceId: string; invoiceNumber: string | null; orderId: string | null; orderNumber: string | null;
+    exceptionLines: number | null; pendingReceiptLines: number | null;
+    receipt: { id: string; number: string | null; receivedAt: string | null } | null;
+    receiptEvidence: string; paymentLinkage: string } | null;
+};
+type FinancialCase = {
+  status: string; count: number;
+  sample: { sourceInvoiceId: string; documentNumber: string | null; currency: string | null;
+    isCreditAdjustment: boolean; operationalLinkage: string } | null;
+};
 type EvidenceChain = {
+  samples?: { operational: OperationalCase[]; financial: FinancialCase[] };
   readOnly?: boolean;
   operational?: {
     orders?: number;
@@ -24,6 +37,7 @@ type EvidenceChain = {
     paid?: number;
     partiallyPaid?: number;
     unpaid?: number;
+    creditAdjustments?: number;
     linkage?: string;
     semantics?: string;
   };
@@ -47,6 +61,39 @@ function number(value: unknown) {
     ? new Intl.NumberFormat('es-CL').format(value) : '—';
 }
 
+const sampleLabels: Record<string, string> = {
+  matched: 'Conciliada', exception: 'Con discrepancia', rejected: 'Rechazada', pending_receipt: 'Pendiente de recepción',
+  paid: 'Pagada en Laudus', partially_paid: 'Pago parcial en Laudus', unpaid: 'Impaga en Laudus', credit_adjustment: 'Ajuste de crédito',
+};
+function EvidenceSamples({ samples }: { samples: EvidenceChain['samples'] }) {
+  if (!samples) return null;
+  return <details className="border-t pt-3">
+    <summary className="cursor-pointer text-sm font-medium">Revisar un ejemplo por estado</summary>
+    <p className="mt-2 text-xs text-muted-foreground">Muestras independientes, no un cruce automático entre sistemas. Una recepción de la OC no demuestra que todas las líneas de la factura estén recibidas.</p>
+    <div className="mt-3 overflow-x-auto">
+      <table className="w-full min-w-[600px] text-left text-xs">
+        <thead><tr className="border-b text-muted-foreground"><th className="p-2">Estado MOTIL</th><th className="p-2">Factura / OC</th><th className="p-2">Recepción de OC</th><th className="p-2">Discrepancias / pendientes</th></tr></thead>
+        <tbody>{samples.operational.map(({status,count,sample}) => <tr key={status} className="border-b">
+          <td className="p-2">{sampleLabels[status] ?? status} · {number(count)}</td>
+          <td className="p-2">{sample ? <><p>Factura {sample.invoiceNumber || sample.invoiceId}</p><p>OC {sample.orderNumber || sample.orderId || 'sin vínculo'}</p></> : 'Sin filas de este estado'}</td>
+          <td className="p-2">{sample ? sample.receipt ? <><p>{sample.receipt.number || sample.receipt.id}</p><p>{sample.receipt.receivedAt?.slice(0,10) || 'Fecha sin confirmar'}</p></> : sample.receiptEvidence === 'order_missing' ? 'Sin OC vinculada' : 'Sin recepción encontrada' : '—'}</td>
+          <td className="p-2">{sample ? <><p>{number(sample.exceptionLines)} excepciones · {number(sample.pendingReceiptLines)} pendientes</p><p className="text-muted-foreground">Pago sin vínculo verificado</p></> : '—'}</td>
+        </tr>)}</tbody>
+      </table>
+    </div>
+    <div className="mt-3 overflow-x-auto">
+      <table className="w-full text-left text-xs">
+        <thead><tr className="border-b text-muted-foreground"><th className="p-2">Estado Laudus</th><th className="p-2">Documento fuente</th><th className="p-2">Moneda / relación</th></tr></thead>
+        <tbody>{samples.financial.map(({status,count,sample}) => <tr key={status} className="border-b">
+          <td className="p-2">{sampleLabels[status] ?? status} · {number(count)}</td>
+          <td className="p-2">{sample ? sample.documentNumber || sample.sourceInvoiceId : 'Sin filas de este estado'}</td>
+          <td className="p-2">{sample ? <><p>{sample.currency || 'Sin moneda confirmada'}</p><p className="text-muted-foreground">{sample.isCreditAdjustment ? 'Ajuste, no pago. ' : ''}Sin vínculo MOTIL verificado.</p></> : '—'}</td>
+        </tr>)}</tbody>
+      </table>
+    </div>
+  </details>;
+}
+
 export function ProcurementEvidenceChain() {
   const { data, error, isLoading } = useSWR<EvidenceChain>('/api/procurement/evidence-chain', fetcher);
 
@@ -62,6 +109,7 @@ export function ProcurementEvidenceChain() {
   const laudusPaid = data?.laudus?.paid;
   const laudusPartial = data?.laudus?.partiallyPaid;
   const laudusUnpaid = data?.laudus?.unpaid;
+  const creditAdjustments = data?.laudus?.creditAdjustments;
 
   if (error || (!isLoading && !data)) return (
     <Card><CardContent className="p-4 text-sm text-muted-foreground" role="status">
@@ -128,7 +176,7 @@ export function ProcurementEvidenceChain() {
               <div className="min-w-0">
                 <p className="text-sm font-medium">Laudus permanece como evidencia financiera</p>
                 <p className="mt-1 text-sm text-muted-foreground">
-                  {number(laudusInvoices)} facturas fuente: {number(laudusPaid)} pagadas, {number(laudusPartial)} parciales y {number(laudusUnpaid)} no pagadas. Se muestran como universo financiero, no como enlace automático a una OC MOTIL.
+                  {number(laudusInvoices)} facturas fuente: {number(laudusPaid)} pagadas, {number(laudusPartial)} parciales y {number(laudusUnpaid)} no pagadas y {number(creditAdjustments)} ajustes de crédito (no equivalen a pagos). Se muestran como universo financiero, no como enlace automático a una OC MOTIL.
                 </p>
               </div>
             </div>
@@ -153,6 +201,8 @@ export function ProcurementEvidenceChain() {
             <p className="mt-1 text-lg font-semibold">{number(pendingReceipt)}</p>
           </div>
         </div>
+
+        <EvidenceSamples samples={data?.samples} />
 
         <div className="flex items-start gap-2 text-xs text-muted-foreground">
           <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
