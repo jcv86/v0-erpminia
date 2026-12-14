@@ -4,6 +4,9 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getOrganizationContext } from '@/lib/api/organization-context';
 import { MODULE_KEYS, requireModuleAccess } from '@/lib/api/module-access';
 import { reconcilePlantShiftEvidence } from '@/lib/production/plant-shift-evidence.mjs';
+import { preparePlantSourceRows } from '@/lib/production/plant-source-rows.mjs';
+
+type RawPlantRow={message_id:number;attachment_id:string;table_index:number;row_index:number;headers:unknown;source_cells:unknown;source_occurred_at:string};
 
 export async function GET(request:NextRequest) {
   const access=await requireModuleAccess(request,MODULE_KEYS.PROD_OPERACIONES);
@@ -11,22 +14,45 @@ export async function GET(request:NextRequest) {
   const ctx=await getOrganizationContext(request);
   if(!ctx.ok)return ctx.response;
   const cutoff='2026-08-19';
+  // Read the existing raw extraction view across enabled groups. The historic
+  // laboratory-activity classification excludes valid recent balance photos.
+  const readSource=async()=>{
+    const rows:RawPlantRow[]=[];
+    const pageSize=1000,maxRows=4000;
+    let expected:number|null=null;
+    for(let offset=0;offset<maxRows;offset+=pageSize){
+      const page=await ctx.supabase.from('motil_whatsapp_extracted_table_rows_v1')
+        .select('message_id,attachment_id,table_index,row_index,headers,source_cells,source_occurred_at',{count:'exact'})
+        .eq('organization_id',ctx.organizationId)
+        .gte('source_occurred_at',cutoff+'T00:00:00-04:00')
+        .in('headers->>0',['FECHA','Fecha','fecha'])
+        .order('attachment_id').order('table_index').order('row_index')
+        .range(offset,offset+pageSize-1);
+      if(page.error||page.count===null||page.count>maxRows||(expected!==null&&expected!==page.count))
+        return {rows:[],verified:false};
+      expected=page.count;
+      if((page.data||[]).length!==Math.min(pageSize,expected-offset))return {rows:[],verified:false};
+      rows.push(...(page.data||[]));
+      if(rows.length===expected){
+        const keys=new Set(rows.map(r=>r.attachment_id+'|'+r.table_index+'|'+r.row_index));
+        return {rows:preparePlantSourceRows(rows),verified:keys.size===rows.length};
+      }
+    }
+    return {rows:[],verified:false};
+  };
   const [source,canonical,latest]=await Promise.all([
-    ctx.supabase.from('motil_whatsapp_laboratory_received_v1')
-      .select('message_id,attachment_id,table_index,row_index,resolved_sample_date,date_resolution,source_cells,approved_for_canonical_import,whatsapp_sent_date_cl',{count:'exact'})
-      .eq('organization_id',ctx.organizationId).eq('source_family','planta_turno')
-      .gte('whatsapp_sent_date_cl',cutoff).order('whatsapp_sent_date_cl',{ascending:false}).limit(250),
+    readSource(),
     ctx.supabase.from('production_plant_shifts')
       .select('operation_date,shift_code',{count:'exact'})
       .eq('organization_id',ctx.organizationId).gte('operation_date',cutoff).limit(500),
     ctx.supabase.from('production_plant_shifts').select('operation_date')
       .eq('organization_id',ctx.organizationId).order('operation_date',{ascending:false}).limit(1).maybeSingle(),
   ]);
-  const fail=source.error||canonical.error||latest.error;
+  const fail=canonical.error||latest.error;
   if(fail)return NextResponse.json({error:fail.message},{status:503,headers:{'Cache-Control':'private, no-store'}});
-  if((source.count??0)>250||(canonical.count??0)>500)
-    return NextResponse.json({error:'Cobertura mayor al lote de conciliación: se requiere paginar antes de emitir cifras.'},{status:503});
-  const sourceRows=source.data||[];
+  if(!source.verified||canonical.count===null||canonical.count!==(canonical.data||[]).length)
+    return NextResponse.json({error:'Cobertura de fuentes no confirmada; revisar antes de emitir cifras.'},{status:503,headers:{'Cache-Control':'private, no-store'}});
+  const sourceRows=source.rows;
   const ids=[...new Set(sourceRows.map(row=>row.attachment_id).filter(Boolean))] as string[];
   const hashes=new Map<string,string|null>();
   for(let i=0;i<ids.length;i+=50){

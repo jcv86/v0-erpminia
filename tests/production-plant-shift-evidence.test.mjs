@@ -86,7 +86,9 @@ test('endpoint remains tenant-scoped and read-only; UI offers existing protected
   const ui=readFileSync(new URL('../components/production/plant-shift-evidence-reconciliation.tsx',import.meta.url),'utf8');
   assert.match(api,/requireModuleAccess\(request,MODULE_KEYS\.PROD_OPERACIONES\)/);
   assert.match(api,/\.eq\('organization_id',ctx\.organizationId\)/);
-  assert.match(api,/\.limit\(250\)/);
+  assert.match(api,/motil_whatsapp_extracted_table_rows_v1/);
+  assert.match(api,/\.range\(offset,offset\+pageSize-1\)/);
+  assert.match(api,/!source\.verified/);
   assert.doesNotMatch(api,/\.insert\(|\.upsert\(|\.update\(|\.delete\(|export async function POST/);
   assert.match(ui,/whatsapp-evidence/);
   assert.match(ui,/mode=overview/);
@@ -118,4 +120,13 @@ test('different independent photographs reporting same values corroborate but ar
   assert.equal(result.summary.conflictingSources,0);
   assert.equal(result.items[0].independentSources,2);
   assert.equal(result.summary.duplicateCopies,0);
+});
+
+test('malformed layout and nonnumeric evidence cannot advance a measurement cutoff',()=>{
+  const invalid={...row('2026-10-25','A','',''),resolved_sample_date:null,structure_review:true,date_resolution:'structure_review'};
+  const formula=row('2026-10-26','A','#DIV/0!','#DIV/0!',{id:'doc2',sha:'other'});
+  const result=reconcilePlantShiftEvidence([invalid,formula]);
+  assert.equal(result.summary.structureReview,1);
+  assert.equal(result.summary.latestMeasuredDate,null);
+  assert.equal(result.summary.latestCompleteCandidateDate,null);
 });
