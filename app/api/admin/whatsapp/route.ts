@@ -1,6 +1,6 @@
 export const dynamic = 'force-dynamic';
 import { NextRequest, NextResponse } from 'next/server';
-import { historyMessage } from '@/lib/messages/greenapi-history';
+import { createHistoryReader, publicHistoryState, syncGreenApiHistoryGroup } from '@/lib/messages/greenapi-history-sync';
 import { requireAdmin } from '@/lib/api/guard';
 import { GREEN_NO_STORE, greenConfigured, greenDb, greenInstance, greenRequest } from '@/lib/messages/greenapi';
 import { redactDisallowedWhatsappReports, isExcludedMotilWhatsappGroup } from '@/lib/messages/greenapi-group-scope';
@@ -17,7 +17,7 @@ export async function GET(request: NextRequest) {
   if (!ctx.organizationId) return ctx.error;
   const db = greenDb();
   const { data: groups, error } = await db.from('motil_whatsapp_groups')
-    .select('id,chat_id,display_name,enabled,updated_at,created_at,last_received_at').eq('organization_id',ctx.organizationId)
+    .select('id,chat_id,display_name,enabled,updated_at,created_at,last_received_at,history_checked_at,history_sync_state').eq('organization_id',ctx.organizationId)
     .order('display_name').limit(100);
   if (error) return NextResponse.json({ error: 'No se pudieron consultar grupos. Comprueba la migración.' }, { status: 503 });
   const { data: recent, error: reportError } = await db.from('motil_whatsapp_daily_reports')
@@ -40,7 +40,12 @@ export async function GET(request: NextRequest) {
     : { data: [], error: null };
   const evidenceConfigured = !evidenceError;
   const reports = redactDisallowedWhatsappReports(recent || [], groups || []);
-  return NextResponse.json({ configured: greenConfigured(), groups: (groups || []).filter(group => !isExcludedMotilWhatsappGroup(group.chat_id)),
+  // Keep the provider checkpoint identity server-side.
+  const visibleGroups=(groups || []).filter(group => !isExcludedMotilWhatsappGroup(group.chat_id)).map(group=>{
+    const {history_sync_state,...visible}=group;
+    return {...visible,history_state:group.enabled?publicHistoryState(history_sync_state):null};
+  });
+  return NextResponse.json({ configured: greenConfigured(), groups: visibleGroups,
     reports, evidence: evidence || [], evidenceConfigured,
     whatsappReviewEnabled: whatsappOperationalReviewEnabled() },
     { headers: GREEN_NO_STORE });
@@ -58,31 +63,22 @@ export async function POST(request: NextRequest) {
     if (groupError) return NextResponse.json({ error: 'No se pudo consultar el grupo' }, { status: 503 });
     if (!group) return NextResponse.json({ error: 'Grupo no habilitado para esta organización' }, { status: 403 });
     if (!greenConfigured()) return NextResponse.json({ error: 'Configuración incompleta' }, { status: 503 });
+    if (isExcludedMotilWhatsappGroup(group.chat_id)) return NextResponse.json({error:'Grupo excluido de MOTIL'},{status:403});
     try {
-      const history = await greenRequest('getChatHistory', { chatId: group.chat_id, count: 100 });
-      if (!Array.isArray(history)) throw new Error('Respuesta inesperada');
-      const candidates = history.slice(0, 100).map(row => historyMessage(row, group)).filter(row => row !== null);
-      const rows = [...new Map(candidates.map(row => [row.provider_message_id, row])).values()];
-      // Recheck permission after the external request so disabling a group takes effect.
-      const { data: current, error: currentError } = await db.from('motil_whatsapp_groups')
-        .select('id').eq('id', group.id).eq('organization_id', ctx.organizationId)
-        .eq('instance_id', greenInstance()).eq('enabled', true).maybeSingle();
-      if (currentError) return NextResponse.json({ error: 'No se pudo verificar el grupo' }, { status: 503 });
-      if (!current) return NextResponse.json({ error: 'El grupo fue desactivado' }, { status: 409 });
-      let inserted = 0;
-      if (rows.length) {
-        const { data: saved, error: saveError } = await db.from('motil_whatsapp_messages')
-          .upsert(rows, { onConflict: 'group_id,provider_message_id', ignoreDuplicates: true }).select('id');
-        if (saveError) return NextResponse.json({ error: 'No se pudo guardar el historial; puedes reintentar sin duplicar' }, { status: 503 });
-        inserted = saved?.length || 0;
-      }
-      return NextResponse.json({ inserted, existing: rows.length - inserted,
-        skipped: Math.min(history.length, 100) - rows.length, fetched: Math.min(history.length, 100),
-        limited: history.length >= 100 }, { headers: GREEN_NO_STORE });
+      const deadline=Date.now()+40_000;
+      const result=await syncGreenApiHistoryGroup(group,createHistoryReader(deadline),{
+        manual:true,allowExpand:()=>Date.now()+15_000<deadline,
+      });
+      if(result.status==='disabled')return NextResponse.json({error:'El grupo fue desactivado'},{status:409});
+      return NextResponse.json(result,{headers:GREEN_NO_STORE});
     } catch (err) {
-      const message = err instanceof Error && /^Proveedor HTTP \d{3}$/.test(err.message)
-        ? err.message : 'No se pudo recuperar el historial de Green API';
-      return NextResponse.json({ error: message }, { status: 502 });
+      const code=err instanceof Error?err.message:'';
+      const message=/^Proveedor HTTP \d{3}$/.test(code)?code:
+        code==='history_checkpoint_conflict'?'Otra verificación guardó el estado. Actualiza la página.':
+        code==='history_checkpoint_invalid'?'El punto de control requiere revisión.':
+        code==='history_write_failed'||code==='history_checkpoint_write_failed'?'No se confirmó la conciliación; los mensajes guardados no se duplicarán al reintentar.':
+        'No se pudo verificar el historial disponible de Green API';
+      return NextResponse.json({error:message},{status:code==='history_checkpoint_conflict'?409:502,headers:GREEN_NO_STORE});
     }
   }
   if (body?.action === 'discover') {

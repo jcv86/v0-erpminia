@@ -256,14 +256,24 @@ export default function ProductionDataEntryPage() {
         <TabsList><TabsTrigger value="transport">Transporte de Mineral</TabsTrigger><TabsTrigger value="plant">Planta / Leyes</TabsTrigger></TabsList>
 
         <TabsContent value="transport" className="space-y-5">
-          <Card>
-            <CardHeader><CardTitle className="flex items-center gap-2 text-base"><FileSpreadsheet className="h-4 w-4" />Importar Excel TM 2026</CardTitle><CardDescription>TM 2026 es el contrato maestro. El archivo se analiza localmente; se envían solamente las filas estructuradas y su lineage.</CardDescription></CardHeader>
-            <CardContent className="space-y-4">
-              <Input type="file" accept=".xlsx,.xlsm" disabled={parsing || importing} onChange={(event) => { const file = event.target.files?.[0]; if (file) void parseTm2026(file); }} />
-              {parsing ? <div className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" />Analizando hojas y contrato TM_2026_V1…</div> : null}
-              {tmFile ? <div className="rounded-lg border p-4 text-sm"><div className="flex flex-wrap items-center justify-between gap-3"><div><p className="font-medium">{tmFile.file.name}</p><p className="text-muted-foreground">{tmFile.rows.length.toLocaleString('es-CL')} movimientos · {tmFile.periodStart} → {tmFile.periodEnd}</p></div><Button onClick={() => void importTm2026()} disabled={importing}>{importing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}{importing ? 'Importando…' : 'Confirmar importación'}</Button></div><div className="mt-4 grid gap-2 md:grid-cols-3">{tmFile.rows.slice(0, 3).map((row) => <div key={row.source_hash} className="rounded-md bg-muted/40 p-3"><p className="font-medium">{row.movement_date} · {row.movement_number || 'Sin número'}</p><p className="text-xs text-muted-foreground">{row.mine_name_raw || 'Sin mina'} · {(row.raw_quantity / 1000).toLocaleString('es-CL', { maximumFractionDigits: 3 })} t</p></div>)}</div></div> : null}
-            </CardContent>
-          </Card>
+          <details className="rounded-lg border bg-card">
+            <summary className="cursor-pointer px-4 py-4 text-sm font-medium">
+              Importar Excel TM 2026
+              <span className="mt-1 block text-xs font-normal text-muted-foreground">Carga masiva con contrato maestro y lineage; el ingreso manual queda como flujo principal.</span>
+            </summary>
+            <div className="border-t p-4">
+              <Card>
+                <CardHeader><CardTitle className="flex items-center gap-2 text-base"><FileSpreadsheet className="h-4 w-4" />Importar Excel TM 2026</CardTitle><CardDescription>TM 2026 es el contrato maestro. El archivo se analiza localmente; se envían solamente las filas estructuradas y su lineage.</CardDescription></CardHeader>
+                <CardContent className="space-y-4">
+                  <Input type="file" accept=".xlsx,.xlsm" disabled={parsing || importing} onChange={(event) => { const file = event.target.files?.[0]; if (file) void parseTm2026(file); }} />
+                  {parsing ? <div className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" />Analizando hojas y contrato TM_2026_V1…</div> : null}
+                  {tmFile ? <div className="rounded-lg border p-4 text-sm"><div className="flex flex-wrap items-center justify-between gap-3"><div><p className="font-medium">{tmFile.file.name}</p><p className="text-muted-foreground">{tmFile.rows.length.toLocaleString('es-CL')} movimientos · {tmFile.periodStart} → {tmFile.periodEnd}</p></div><Button onClick={() => void importTm2026()} disabled={importing}>{importing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}{importing ? 'Importando…' : 'Confirmar importación'}</Button></div><div className="mt-4 grid gap-2 md:grid-cols-3">{tmFile.rows.slice(0, 3).map((row) => <div key={row.source_hash} className="rounded-md bg-muted/40 p-3"><p className="font-medium">{row.movement_date} · {row.movement_number || 'Sin número'}</p><p className="text-xs text-muted-foreground">{row.mine_name_raw || 'Sin mina'} · {(row.raw_quantity / 1000).toLocaleString('es-CL', { maximumFractionDigits: 3 })} t</p></div>)}</div></div> : null}
+                </CardContent>
+              </Card>
+
+
+            </div>
+          </details>
 
           <Card>
             <CardHeader><CardTitle className="text-base">Ingreso manual TM 2026</CardTitle><CardDescription>Usa la misma estructura del archivo 2026. El peso neto se registra en kg y Motil lo normaliza automáticamente a toneladas.</CardDescription></CardHeader>
@@ -285,14 +295,23 @@ export default function ProductionDataEntryPage() {
               </CardContent>
             </Card>
 
-            <Card>
-              <CardHeader><CardTitle className="flex items-center gap-2 text-base"><CheckCircle2 className="h-4 w-4" />Cálculo automático</CardTitle><CardDescription>Vista previa no oficial: sólo calcula con mediciones ingresadas; el servidor valida y recalcula al guardar.</CardDescription></CardHeader>
-              <CardContent className="space-y-3 text-sm">
-                {[['Mineral seco',format(plantPreview.mineralDry)],['Fino alimentación',format(plantPreview.feedFine)],['Recuperación por leyes',format(plantPreview.gradeRecovery,' %')],['Concentrado seco',format(plantPreview.concentrateDry)],['Fino concentrado',format(plantPreview.concentrateFine)],['Recuperación por balance',format(plantPreview.balanceRecovery,' %')],['Fino despachado',format(plantPreview.dispatchFine)]].map(([label,value]) => <div key={label} className="flex items-center justify-between gap-4 border-b pb-2 last:border-0"><span className="text-muted-foreground">{label}</span><strong>{value}</strong></div>)}
-                {plantPreview.requiresReview ? <p role="alert" className="text-xs text-destructive">Las leyes o el balance entregan una recuperación fuera de 0–100 %. Revisar las mediciones de origen.</p> : null}
-                <p className="pt-2 text-xs text-muted-foreground">Si falta evidencia para una fórmula, Motil muestra “—”. No interpreta ausencia de dato como cero.</p>
-              </CardContent>
-            </Card>
+            <details className="rounded-lg border bg-card">
+              <summary className="cursor-pointer px-4 py-4 text-sm font-medium">
+                Ver cálculo automático
+                <span className="mt-1 block text-xs font-normal text-muted-foreground">Vista previa no oficial en base seca; el servidor valida y recalcula al guardar.</span>
+              </summary>
+              <div className="border-t p-4">
+                <Card>
+                  <CardHeader><CardTitle className="flex items-center gap-2 text-base"><CheckCircle2 className="h-4 w-4" />Cálculo automático</CardTitle><CardDescription>Vista previa no oficial: sólo calcula con mediciones ingresadas; el servidor valida y recalcula al guardar.</CardDescription></CardHeader>
+                  <CardContent className="space-y-3 text-sm">
+                    {[['Mineral seco',format(plantPreview.mineralDry)],['Fino alimentación',format(plantPreview.feedFine)],['Recuperación por leyes',format(plantPreview.gradeRecovery,' %')],['Concentrado seco',format(plantPreview.concentrateDry)],['Fino concentrado',format(plantPreview.concentrateFine)],['Recuperación por balance',format(plantPreview.balanceRecovery,' %')],['Fino despachado',format(plantPreview.dispatchFine)]].map(([label,value]) => <div key={label} className="flex items-center justify-between gap-4 border-b pb-2 last:border-0"><span className="text-muted-foreground">{label}</span><strong>{value}</strong></div>)}
+                    {plantPreview.requiresReview ? <p role="alert" className="text-xs text-destructive">Las leyes o el balance entregan una recuperación fuera de 0–100 %. Revisar las mediciones de origen.</p> : null}
+                    <p className="pt-2 text-xs text-muted-foreground">Si falta evidencia para una fórmula, Motil muestra “—”. No interpreta ausencia de dato como cero.</p>
+                  </CardContent>
+                </Card>
+
+              </div>
+            </details>
           </div>
         </TabsContent>
       </Tabs>

@@ -1,0 +1,10 @@
+export const HISTORY_LIMIT:number;
+export const HISTORY_RECENT_LIMIT:number;
+export const HISTORY_EXPANDED_LIMIT:number;
+export const HISTORY_EXPANSION_COOLDOWN_MS:number;
+export const HISTORY_JOURNAL_LAG_MS:number;
+export type HistoryIdentity={provider_message_id:string;occurred_at:string};
+export type HistoryCoverage='overlap'|'baseline'|'gap_possible';
+export function shouldExpandHistory(input:{fetched:number;requested:number;anchorId:string|null;rows:HistoryIdentity[];expandedAt:string|null;manual?:boolean;now?:number}):boolean;
+export function historyCheckpoint(input:{rows:HistoryIdentity[];anchorId:string|null;established:boolean;now?:number}):{coverage:HistoryCoverage;anchorId:string|null};
+export function mergeHistoryWindows<T extends HistoryIdentity>(windows:{fetched:number;skipped:number;rows:T[]}[]):{rows:T[];fetched:number;skipped:number;duplicateOccurrences:number};

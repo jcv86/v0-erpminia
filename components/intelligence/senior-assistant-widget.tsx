@@ -9,6 +9,7 @@ import { resolveAssistantContext } from '@/lib/intelligence/assistant-context';
 import { SpecialistAssistantBody } from '@/components/intelligence/specialist-assistant-body';
 import { ControlledMemoryPopover } from '@/components/intelligence/controlled-memory-popover';
 import { useMotilSkillAvailability } from '@/hooks/use-motil-skill-availability';
+import { resolveBodegaAssistantDomain } from '@/lib/intelligence/motil-movement-book-evidence.mjs';
 
 const maintenanceToolCopy: Record<string, string> = {
   search_assets: 'Activos',
@@ -23,6 +24,8 @@ const maintenanceToolCopy: Record<string, string> = {
 };
 
 const inventoryToolCopy: Record<string, string> = {
+  read_motil_movement_book: 'Libro de movimientos MOTIL',
+  read_laudus_motil_reconciliation: 'Referencia Laudus',
   read_inventory_overview: 'Resumen de inventario',
   read_inventory_attention: 'Excepciones de stock',
   read_inventory_freshness: 'Frescura de inventario',
@@ -88,6 +91,10 @@ const executiveToolCopy: Record<string, string> = {
   read_executive_finance: 'Finanzas',
 };
 
+function normalizeCargo(value: unknown) {
+  return String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
 const specialistConfig = {
   maintenance: {
     endpoint: '/api/maintenance/senior-assistant',
@@ -106,7 +113,7 @@ const specialistConfig = {
   inventory: {
     endpoint: '/api/inventory/assistant',
     loadingCopy: 'Cargando inventario canónico…',
-    emptyCopy: 'Pregunta por stock, quiebres, reposición, valorización y dependencias de compras. La frescura de la fuente se declara explícitamente.',
+    emptyCopy: 'Consulta saldos, recepciones y entregas del libro MOTIL. Los materiales sin apertura siguen pendientes de conteo; Laudus es sólo referencia de conciliación.',
     placeholder: 'Pregunta al Asistente de Inventario…',
     toolCopy: inventoryToolCopy,
   },
@@ -197,9 +204,11 @@ export function SeniorAssistantWidget() {
   const { user } = useAuth();
   const skillAvailability = useMotilSkillAvailability();
   // The cookie only controls visibility; the endpoint verifies cargo and permissions on the server.
-  const engineeringCargo = ['JEFE ING. PLA MINA', 'JEFE INGENIERIA Y PROYECTOS'].includes(String(user?.cargo || '').trim().toUpperCase());
-  const isProjectEngineer = String(user?.cargo || '').trim().toUpperCase() === 'JEFE INGENIERIA Y PROYECTOS';
-  const isEngineeringContext = pathname === '/dashboard' || pathname.startsWith('/dashboard/produccion/topografia') || pathname.startsWith('/dashboard/ingenieria/proyectos');
+  const normalizedRole = normalizeCargo(user?.cargo);
+  const isProjectEngineer = normalizedRole === 'jefe ingenieria y proyectos';
+  const isPlanningAssistant = normalizedRole === 'asistente ingenieria y planificacion minas';
+  const engineeringCargo = ['jefe ing. pla mina', 'jefe ingenieria y proyectos', 'asistente ingenieria y planificacion minas'].includes(normalizedRole);
+  const isEngineeringContext = pathname === '/dashboard' || pathname.startsWith('/dashboard/produccion/topografia') || pathname.startsWith('/dashboard/ingenieria/proyectos') || pathname.startsWith('/dashboard/planificacion');
   const engineeringAssistant = engineeringCargo && isEngineeringContext ? {
     endpoint: '/api/intelligence/engineering-assistant',
     loadingCopy: 'Verificando el plan, tus tareas y las brechas de fuente…',
@@ -212,10 +221,9 @@ export function SeniorAssistantWidget() {
     '¿Qué fuentes topográficas impiden comparar el avance?',
     '¿Qué debo verificar primero con Operaciones?',
   ];
-  const normalizedRole = String(user?.cargo || '').trim().toLowerCase();
   const mineProfiles = {
     'jefe mina peumo': {
-      title: 'Asistente de Jaime · Mina Peumo',
+      title: 'Asistente de Mina · Peumo',
       context: 'Jefatura de Mina Peumo',
       starters: [
         '¿Cuáles son las prioridades verificadas de Peumo?',
@@ -224,7 +232,7 @@ export function SeniorAssistantWidget() {
       ],
     },
     'jefe mina don jaime': {
-      title: 'Asistente de Cristian · Mina Don Jaime',
+      title: 'Asistente de Mina · Don Jaime',
       context: 'Jefatura de Mina Don Jaime',
       starters: [
         '¿Qué requiere atención en Don Jaime?',
@@ -233,7 +241,7 @@ export function SeniorAssistantWidget() {
       ],
     },
     'jefe de taller mina don jaime': {
-      title: 'Asistente de Joaquín · Taller Don Jaime',
+      title: 'Asistente de Taller · Don Jaime',
       context: 'Taller Don Jaime',
       starters: [
         '¿Qué OT debo priorizar y cuáles puedo cerrar?',
@@ -241,8 +249,34 @@ export function SeniorAssistantWidget() {
         'Genera un informe semanal del taller.',
       ],
     },
+    'jefe de taller mina peumo': {
+      title: 'Asistente de Taller · Peumo', context: 'Taller Peumo',
+      starters: ['¿Qué OT requieren atención en mi taller?', '¿Qué pendientes de evidencia o materiales bloquean el cierre?', 'Prepara un reporte semanal del taller con fuentes y pendientes.'],
+    },
+    'jefe de taller mina san pedro': {
+      title: 'Asistente de Taller · San Pedro', context: 'Taller San Pedro',
+      starters: ['¿Qué OT requieren atención en mi taller?', '¿Qué pendientes de evidencia o materiales bloquean el cierre?', 'Prepara un reporte semanal del taller con fuentes y pendientes.'],
+    },
+    'mecanico mina don jaime': {
+      title: 'Asistente de Mecánico · Don Jaime', context: 'Trabajo asignado · Don Jaime',
+      starters: ['¿Qué OT están asignadas a mí y qué evidencia falta?', '¿Qué equipo de mis OT requiere seguimiento?', 'Prepara mi resumen semanal de trabajo y pendientes.'],
+    },
+    'mecanico mina peumo': {
+      title: 'Asistente de Mecánico · Peumo', context: 'Trabajo asignado · Peumo',
+      starters: ['¿Qué OT están asignadas a mí y qué evidencia falta?', '¿Qué equipo de mis OT requiere seguimiento?', 'Prepara mi resumen semanal de trabajo y pendientes.'],
+    },
   } as const;
   const roleProfile = mineProfiles[normalizedRole as keyof typeof mineProfiles] || null;
+  const context = useMemo(() => resolveAssistantContext(pathname), [pathname]);
+  const effectiveDomain = resolveBodegaAssistantDomain(normalizedRole, pathname, context.domain) as typeof context.domain;
+  const bodegaRole = normalizedRole === 'jefe bodega' && effectiveDomain === 'inventory' ? {
+    title: 'Asistente de Bodega', context: 'Bodega Central · Libro MOTIL',
+    starters: ['¿Cuál es el estado del piloto de Bodega?', '¿Qué materiales tienen saldo disponible en el piloto?', '¿Qué movimientos requieren conciliación?'],
+  } : null;
+  const operationsRole = normalizedRole === 'gerente de operaciones' ? {
+    title: 'Asistente de Operaciones', context: 'Vista ejecutiva operacional',
+    starters: ['¿Qué excepciones requieren decisión hoy?', 'Resume mantenimiento, inventario y compras con fecha de corte.', '¿Qué riesgos operacionales tienen evidencia suficiente?'],
+  } : null;
   // Only the server-validated assistant may access the data. This cookie is UI context alone.
   const mineAssistant = roleProfile ? {
     endpoint: '/api/intelligence/mine-role-assistant',
@@ -252,19 +286,18 @@ export function SeniorAssistantWidget() {
     toolCopy: {},
   } : null;
   const [open, setOpen] = useState(false);
-  const context = useMemo(() => resolveAssistantContext(pathname), [pathname]);
-  const regularSpecialist = Object.prototype.hasOwnProperty.call(specialistConfig, context.domain)
-    ? specialistConfig[context.domain as SpecialistDomain]
+  const regularSpecialist = Object.prototype.hasOwnProperty.call(specialistConfig, effectiveDomain)
+    ? specialistConfig[effectiveDomain as SpecialistDomain]
     : null;
   const specialist = mineAssistant || engineeringAssistant || regularSpecialist;
-  const displayTitle = roleProfile?.title || (engineeringAssistant ? (isProjectEngineer ? 'Asistente de Ingeniería y Proyectos' : 'Asistente de Ingeniería Minera') : context.title);
-  const displayContext = roleProfile?.context || (engineeringAssistant ? (isProjectEngineer ? 'Ingeniería / Proyectos y fuentes mineras' : 'Ingeniería / Topografía') : context.label);
-  const showsControlledMemory = !mineAssistant && !engineeringAssistant && controlledMemoryDomains.has(context.domain);
-  const contextualStarters = roleProfile?.starters
-    ? [...roleProfile.starters]
+  const displayTitle = roleProfile?.title || bodegaRole?.title || operationsRole?.title || (engineeringAssistant ? (isProjectEngineer ? 'Asistente de Ingeniería y Proyectos' : isPlanningAssistant ? 'Asistente de Planificación Minas' : 'Asistente de Ingeniería Minera') : context.title);
+  const displayContext = roleProfile?.context || bodegaRole?.context || operationsRole?.context || (engineeringAssistant ? (isProjectEngineer ? 'Ingeniería / Proyectos y fuentes mineras' : 'Ingeniería / Topografía') : context.label);
+  const showsControlledMemory = !mineAssistant && !engineeringAssistant && controlledMemoryDomains.has(effectiveDomain);
+  const contextualStarters = roleProfile?.starters || bodegaRole?.starters || operationsRole?.starters
+    ? [...(roleProfile?.starters || bodegaRole?.starters || operationsRole?.starters || [])]
     : engineeringAssistant
       ? engineeringPrompts
-      : skillAvailability.promptsFor(context.domain, context.suggestedPrompts);
+      : skillAvailability.promptsFor(effectiveDomain, context.suggestedPrompts);
 
   useEffect(() => {
     if (!open) return;
@@ -300,6 +333,7 @@ export function SeniorAssistantWidget() {
 
           {specialist ? (
             <SpecialistAssistantBody
+              key={`${specialist.endpoint}:${user?.id || ''}:${normalizedRole}`}
               endpoint={specialist.endpoint}
               starters={contextualStarters}
               emptyCopy={specialist.emptyCopy}

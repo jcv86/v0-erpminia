@@ -1,0 +1,62 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+const read=path=>readFileSync(new URL('../'+path,import.meta.url),'utf8');
+test('uses the existing operational commitment ledger and immutable before/after audit, not another work order',()=>{
+ const sql=read('supabase/migrations/20261211180000_motil_recovery_commitments.sql');
+ assert.match(sql,/ALTER TABLE public\.motil_operational_commitments/);
+ assert.match(sql,/CREATE UNIQUE INDEX IF NOT EXISTS motil_recovery_one_open_asset_idx/);
+ assert.match(sql,/CREATE UNIQUE INDEX IF NOT EXISTS motil_recovery_source_once_idx/);
+ assert.match(sql,/OLD\.recovery_original_due_date/);
+ assert.match(sql,/OLD\.recovery_revision\+1/);
+ assert.match(sql,/recovery_before,recovery_after/);
+ assert.match(sql,/REVOKE ALL ON FUNCTION public\.motil_recovery_observation_v1.*FROM PUBLIC,anon,authenticated/);
+ assert.match(sql,/o\.status='official_source' AND o\.is_current/);
+ assert.match(sql,/o\.validation_status='valid'/);
+ assert.match(sql,/m\.download_state='downloaded'/);
+ assert.doesNotMatch(sql,/UPDATE public\.(maintenance_work_orders|canonical_assets_current|warehouse_stock)/i);
+});
+test('create, schedule and confirm remain tenant-scoped and use existing permissions and real report evidence',()=>{
+ const route=read('app/api/maintenance/recovery-commitments/route.ts');
+ const access=read('lib/maintenance/load-recovery-commitments.ts');
+ assert.match(route,/requireModuleAccess\(request,MODULE_KEYS\.MANT_OPERACIONES,true\)/);
+ assert.match(route,/access\.organizationId!==context\.organizationId\|\|access\.user\.id!==context\.userId/);
+ assert.match(route,/if\(!await canManageRecovery\(context\)\)/);
+ assert.match(access,/!scope\.isWorkshopHead&&capability\.canCreate/);
+ assert.match(access,/getModuleAccessLevel\(id,profile\.data\.role,recoveryModules\[area\]\)==='ED'/);
+ const evidence=read('lib/maintenance/load-recovery-link-evidence.ts');
+ assert.match(evidence,/loadDailyReportSummary\(context,day,null\)/);
+ assert.match(evidence,/p_state:'unavailable'/);
+ assert.match(route,/selectRecoveryLink\(evidence,input\)/);
+ assert.match(route,/input.action==='revalidate'/);
+ assert.match(route,/recoveryLinkNote\(input,'revalidate'\)/);
+ assert.match(route,/input.sourceRowId!==current.data.recovery_source_row_id/);
+ assert.match(read('components/maintenance/asset-360-overview.tsx'),/<RecoveryCommitments key=\{asset.id\} assetId=\{asset.id\}\s*\/>/);
+ assert.match(route,/loadVerifiedRecoveryLinks\(context,\[current.data\]\)/);
+ assert.match(route,/p_state:'available'/);
+ assert.match(route,/\.eq\('recovery_revision',input\.revision\)/);
+ assert.match(route,/status:'done',recovery_return_row_id:evidence\.data/);
+});
+test('legacy task updates cannot bypass return evidence and the wallboard stays read only',()=>{
+ const old=read('app/api/actions/commitments/route.ts');
+ const panel=read('components/production/whatsapp-operational-updates.tsx');
+ const tower=read('app/api/maintenance/control-tower/route.ts');
+ const display=read('components/maintenance/control-tower-screen.tsx');
+ assert.match(old,/current\.source_reference\?\.startsWith\('recovery:'\)/);
+ assert.match(old,/status === 'done' \|\| status === 'open'/);
+ assert.match(panel,/<RecoveryCommitments focus=\{focus\}\/>/);
+ assert.match(tower,/loadRecoveryCommitments\(context,santiagoDay\(\)\)/);
+ assert.match(display,/Compromisos:/);
+ assert.doesNotMatch(display,/Registrar decisión|Confirmar retorno<\/Button>/);
+});
+
+test('handoff preserves an overdue target and the old owner cannot overwrite after transfer',()=>{
+ const route=read('app/api/maintenance/recovery-commitments/route.ts');
+ const old=read('app/api/actions/commitments/route.ts');
+ const sql=read('supabase/migrations/20261211180000_motil_recovery_commitments.sql');
+ assert.match(route,/input\.dueDate!==current\.data\.due_date&&input\.dueDate<day/);
+ assert.match(route,/if\(input\.refreshRestriction\)/);
+ assert.match(old,/\.eq\('assignee_profile_id', current\.assignee_profile_id\)/);
+ assert.match(sql,/'restriction',OLD\.recovery_restriction,'area',OLD\.recovery_area/);
+ assert.match(sql,/NEW\.due_date IS DISTINCT FROM OLD\.due_date AND NEW\.due_date<local_day/);
+});

@@ -33,6 +33,7 @@ type InboxPayload = {
   tasks?: Task[];
   degraded?: boolean;
   degradedReason?: string;
+  coverageWarnings?: string[];
 };
 
 type StateRow = { source_key: string; status: 'pending' | 'read' | 'snoozed'; snoozed_until?: string | null };
@@ -209,6 +210,7 @@ export function ActionsInbox({ locale, dictionary }: { locale: Locale; dictionar
   };
   const filterCount = (value: TaskFilter) => summaryUnavailable || inbox.data?.degraded ? '—' : filterCounts[value];
   const hasSearch = normalizeSearch(searchQuery).length > 0;
+  const hasCoverageWarnings = Boolean(inbox.data?.coverageWarnings?.length);
   const order = taskOrder(sortLocale);
 
   return <div className="space-y-6">
@@ -225,10 +227,11 @@ export function ActionsInbox({ locale, dictionary }: { locale: Locale; dictionar
 
     {stateWriteError ? <Card className="border-destructive/30 shadow-none"><CardContent className="p-4 text-sm text-destructive">{stateWriteError}</CardContent></Card> : null}
     {inbox.data?.degraded ? <Card className="border-amber-500/30 shadow-none"><CardContent className="p-4 text-sm text-muted-foreground"><strong className="text-foreground">{t.degradedTitle}.</strong> {t.degradedDescription}</CardContent></Card> : null}
+    {hasCoverageWarnings ? <Card className="border-amber-500/30 shadow-none"><CardContent className="p-4 text-sm text-muted-foreground"><strong className="text-foreground">Cobertura parcial.</strong> No fue posible evaluar todas las acciones de Minas/Geología. Las tareas visibles siguen siendo válidas, pero esta bandeja no representa un “todo al día”.</CardContent></Card> : null}
 
 
 
-    {inbox.error || states.error ? <Card className="shadow-none"><CardContent className="p-8 text-center text-sm text-muted-foreground">{t.inboxError}</CardContent></Card> : inbox.isLoading || states.isLoading ? <Card className="shadow-none"><CardContent className="p-8 text-sm text-muted-foreground">{t.loading}</CardContent></Card> : inbox.data?.degraded ? null : tasks.length === 0 ? <Card className="shadow-none"><CardContent className="p-10 text-center"><CheckCircle2 className="mx-auto h-7 w-7" /><p className="mt-3 font-medium">{t.empty.title}</p><p className="mt-1 text-sm text-muted-foreground">{t.empty.description}</p></CardContent></Card> : visibleTasks.length === 0 ? <Card className="shadow-none"><CardContent className="p-8 text-center"><p className="font-medium">{t.noResults.title}</p><p className="mt-1 text-sm text-muted-foreground">{t.noResults.description}</p><div className="mt-4 flex justify-center gap-2">{hasSearch ? <Button size="sm" variant="outline" onClick={() => setSearchQuery('')}>{t.noResults.clear}</Button> : null}{taskFilter !== 'all' ? <Button size="sm" variant="outline" onClick={() => setTaskFilter('all')}>{t.noResults.viewAll}</Button> : null}</div></CardContent></Card> : <div className="space-y-5">
+    {inbox.error || states.error ? <Card className="shadow-none"><CardContent className="p-8 text-center text-sm text-muted-foreground">{t.inboxError}</CardContent></Card> : inbox.isLoading || states.isLoading ? <Card className="shadow-none"><CardContent className="p-8 text-sm text-muted-foreground">{t.loading}</CardContent></Card> : inbox.data?.degraded ? null : tasks.length === 0 && hasCoverageWarnings ? null : tasks.length === 0 ? <Card className="shadow-none"><CardContent className="p-10 text-center"><CheckCircle2 className="mx-auto h-7 w-7" /><p className="mt-3 font-medium">{t.empty.title}</p><p className="mt-1 text-sm text-muted-foreground">{t.empty.description}</p></CardContent></Card> : visibleTasks.length === 0 ? <Card className="shadow-none"><CardContent className="p-8 text-center"><p className="font-medium">{t.noResults.title}</p><p className="mt-1 text-sm text-muted-foreground">{t.noResults.description}</p><div className="mt-4 flex justify-center gap-2">{hasSearch ? <Button size="sm" variant="outline" onClick={() => setSearchQuery('')}>{t.noResults.clear}</Button> : null}{taskFilter !== 'all' ? <Button size="sm" variant="outline" onClick={() => setTaskFilter('all')}>{t.noResults.viewAll}</Button> : null}</div></CardContent></Card> : <div className="space-y-5">
       {LANE_ORDER.map((lane) => {
         const laneTasks = visibleTasks.filter((task) => laneKey(task) === lane);
         if (!laneTasks.length) return null;

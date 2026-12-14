@@ -54,6 +54,15 @@ export default function LegalContractorDocumentsPage() {
         </div>
       </header>
 
+      <details open className="rounded-md border">
+        <summary className="cursor-pointer list-none px-4 py-3 text-sm font-medium">
+          Bandeja de documentos
+        </summary>
+        <div className="border-t">
+          <CarpetaArranquePage legalContext />
+        </div>
+      </details>
+
       {error ? (
         <StatePanel tone="warning" title="Cumplimiento mensual no disponible" description="Las carpetas siguen accesibles abajo, pero no se pudo calcular la cobertura del período actual." className="min-h-0"/>
       ) : (
@@ -106,15 +115,6 @@ export default function LegalContractorDocumentsPage() {
           ) : null}
         </section>
       )}
-
-      <details className="rounded-md border">
-        <summary className="cursor-pointer list-none px-4 py-3 text-sm font-medium">
-          Ver carpetas y documentos
-        </summary>
-        <div className="border-t">
-          <CarpetaArranquePage legalContext />
-        </div>
-      </details>
     </div>
   );
 }

@@ -40,6 +40,8 @@ export function OpenSupplyNeeds() {
   const [leadTime, setLeadTime] = useState('');
   const [costs, setCosts] = useState<Record<string, string>>({});
   const [receipts, setReceipts] = useState<Record<string, string>>({});
+  const [rejectedReceipts, setRejectedReceipts] = useState<Record<string, string>>({});
+  const [receiptNotes, setReceiptNotes] = useState('');
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [awardCandidate, setAwardCandidate] = useState<PipelineRow | null>(null);
@@ -84,14 +86,21 @@ export function OpenSupplyNeeds() {
   const openReceive = (row: PipelineRow) => {
     const next: Record<string, string> = {};
     orderLines.filter((line) => line.order_id === row.order_id).forEach((line) => { next[line.id] = String(Math.max(0, Number(line.quantity_ordered) - Number(line.quantity_received))); });
-    setSelected(row); setReceipts(next); setMode('receive');
+    const rejected: Record<string, string> = {};
+    orderLines.filter((line) => line.order_id === row.order_id).forEach((line) => { rejected[line.id] = '0'; });
+    setSelected(row); setReceipts(next); setRejectedReceipts(rejected); setReceiptNotes(''); setMode('receive');
   };
 
   const receive = async () => {
     if (!selected?.order_id) return;
-    const lines = orderLines.filter((line) => line.order_id === selected.order_id).map((line) => ({ order_line_id: line.id, quantity_received: Number(receipts[line.id] || 0), quantity_accepted: Number(receipts[line.id] || 0), quantity_rejected: 0 })).filter((line) => line.quantity_received > 0);
+    const lines = orderLines.filter((line) => line.order_id === selected.order_id).map((line) => {
+      const quantity_received = Number(receipts[line.id] || 0);
+      const quantity_rejected = Number(rejectedReceipts[line.id] || 0);
+      return { order_line_id: line.id, quantity_received, quantity_rejected, quantity_accepted: quantity_received - quantity_rejected };
+    }).filter((line) => line.quantity_received > 0);
     if (!lines.length) return setActionError('Ingresa una cantidad recibida.');
-    const ok = await execute({ action: 'receive_order', orderId: selected.order_id, lines });
+    if (lines.some((line) => !Number.isFinite(line.quantity_received) || !Number.isFinite(line.quantity_rejected) || line.quantity_rejected < 0 || line.quantity_rejected > line.quantity_received)) return setActionError('La cantidad rechazada debe estar entre cero y la cantidad recibida.');
+    const ok = await execute({ action: 'receive_order', orderId: selected.order_id, lines, notes: receiptNotes.trim() || null });
     if (ok) { setMode(null); setSelected(null); }
   };
 
@@ -117,6 +126,6 @@ export function OpenSupplyNeeds() {
 
     <Dialog open={mode === 'quote'} onOpenChange={(open) => { if (!open) setMode(null); }}><DialogContent className="max-w-2xl"><DialogHeader><DialogTitle>Registrar cotización</DialogTitle></DialogHeader><div className="space-y-4"><div><Label>Buscar proveedor</Label><Input value={supplierQuery} onChange={(event) => setSupplierQuery(event.target.value)} placeholder="Nombre o RUT" />{suppliers.length ? <div className="mt-2 max-h-36 divide-y overflow-auto rounded-lg border">{suppliers.map((item) => <button type="button" key={item.id} className="block w-full p-3 text-left hover:bg-muted" onClick={() => setSupplier(item)}><p className="font-medium">{item.legal_name}</p><p className="text-xs text-muted-foreground">{item.tax_id}</p></button>)}</div> : null}{supplier ? <p className="mt-2 text-sm font-medium">Seleccionado: {supplier.legal_name}</p> : null}</div><div><Label>Plazo de entrega (días)</Label><Input type="number" min="0" value={leadTime} onChange={(event) => setLeadTime(event.target.value)} /></div><div className="space-y-2">{requestLines.filter((line) => line.intake_request_id === selected?.intake_request_id).map((line) => <div key={line.id} className="grid gap-2 rounded-lg border p-3 sm:grid-cols-[1fr_120px_160px] sm:items-end"><div><p className="font-medium">{line.description || line.product_code}</p><p className="text-xs text-muted-foreground">{line.quantity} {line.unit || 'un.'}</p></div><div><Label>Cantidad</Label><Input value={String(line.quantity)} disabled /></div><div><Label>Costo unitario</Label><Input type="number" min="0" value={costs[line.id] || ''} onChange={(event) => setCosts((current) => ({ ...current, [line.id]: event.target.value }))} /></div></div>)}</div></div><DialogFooter><Button variant="outline" onClick={() => setMode(null)}>Cancelar</Button><Button onClick={saveQuote} disabled={busy}>{busy ? 'Guardando…' : 'Guardar cotización'}</Button></DialogFooter></DialogContent></Dialog>
 
-    <Dialog open={mode === 'receive'} onOpenChange={(open) => { if (!open) setMode(null); }}><DialogContent className="max-w-2xl"><DialogHeader><DialogTitle>Registrar recepción</DialogTitle></DialogHeader><div className="space-y-2">{orderLines.filter((line) => line.order_id === selected?.order_id).map((line) => <div key={line.id} className="grid gap-2 rounded-lg border p-3 sm:grid-cols-[1fr_150px] sm:items-end"><div><p className="font-medium">{line.description || line.product_code}</p><p className="text-xs text-muted-foreground">Ordenado {line.quantity_ordered} · recibido {line.quantity_received}</p></div><div><Label>Recibir ahora</Label><Input type="number" min="0" max={Math.max(0, Number(line.quantity_ordered) - Number(line.quantity_received))} value={receipts[line.id] || ''} onChange={(event) => setReceipts((current) => ({ ...current, [line.id]: event.target.value }))} /></div></div>)}</div><DialogFooter><Button variant="outline" onClick={() => setMode(null)}>Cancelar</Button><Button onClick={receive} disabled={busy}>{busy ? 'Recibiendo…' : 'Confirmar recepción'}</Button></DialogFooter></DialogContent></Dialog>
+    <Dialog open={mode === 'receive'} onOpenChange={(open) => { if (!open) setMode(null); }}><DialogContent className="max-w-2xl"><DialogHeader><DialogTitle>Registrar recepción</DialogTitle></DialogHeader><div className="space-y-3"><div className="rounded-lg border border-amber-500/30 bg-amber-500/5 p-3 text-sm">Confirma el conteo físico por línea. Solo la cantidad aceptada se incorpora al stock; registra aparte las unidades rechazadas.</div>{orderLines.filter((line) => line.order_id === selected?.order_id).map((line) => { const received = Number(receipts[line.id] || 0); const rejected = Number(rejectedReceipts[line.id] || 0); const remaining = Math.max(0, Number(line.quantity_ordered) - Number(line.quantity_received)); return <div key={line.id} className="grid gap-3 rounded-lg border p-3 sm:grid-cols-[1fr_130px_130px] sm:items-end"><div><p className="font-medium">{line.description || line.product_code}</p><p className="text-xs text-muted-foreground">Ordenado {line.quantity_ordered} · recibido acumulado {line.quantity_received} · aceptado ahora {Math.max(0, received - rejected)}</p></div><div><Label>Recibido físicamente</Label><Input type="number" min="0" max={remaining} step="0.000001" value={receipts[line.id] || ''} onChange={(event) => setReceipts((current) => ({ ...current, [line.id]: event.target.value }))} /></div><div><Label>Rechazado</Label><Input type="number" min="0" max={received} step="0.000001" value={rejectedReceipts[line.id] || '0'} onChange={(event) => setRejectedReceipts((current) => ({ ...current, [line.id]: event.target.value }))} /></div></div>;})}<div><Label>Observación de recepción (opcional)</Label><Input value={receiptNotes} onChange={(event) => setReceiptNotes(event.target.value)} placeholder="Diferencias, condición o referencia de respaldo" /></div></div><DialogFooter><Button variant="outline" onClick={() => setMode(null)}>Cancelar</Button><Button onClick={receive} disabled={busy}>{busy ? 'Recibiendo…' : 'Confirmar recepción'}</Button></DialogFooter></DialogContent></Dialog>
   </>;
 }

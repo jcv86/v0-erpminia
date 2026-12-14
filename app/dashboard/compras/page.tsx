@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import useSWR from 'swr';
-import { ArrowRight, Database, FileText, PackageCheck, Plus, Search, ShoppingCart, Users } from 'lucide-react';
+import { ArrowRight, Plus, Search, ShoppingCart, Users } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { PageHeader, PageHeaderActions, PageHeaderContent, PageHeaderDescription, PageHeaderEyebrow, PageHeaderTitle } from '@/components/ui/page-header';
 import { StatePanel } from '@/components/ui/state-panel';
@@ -13,6 +13,8 @@ import { useDataSourceStatus } from '@/hooks/use-data-source-status';
 import { LaudusProcurementReadinessCard } from '@/components/integrations/laudus-procurement-readiness-card';
 import { LaudusProcurementReconciliationCard } from '@/components/integrations/laudus-procurement-reconciliation-card';
 import { LaudusSupplierResolutionQueueCard } from '@/components/integrations/laudus-supplier-resolution-queue-card';
+import { MaintenanceSupplyHandoffs } from '@/components/procurement/maintenance-supply-handoffs';
+import {MotilCommitments} from '@/components/actions/motil-commitments';
 
 type Overview = {
   canEdit: boolean;
@@ -39,19 +41,20 @@ const fetcher = async (url: string): Promise<Overview> => {
 };
 
 const shortcuts = [
-  { href: '/dashboard/compras/control-proveedores/candidatos', label: 'Cotizar', description: 'Comparar proveedores habilitados y candidatos del rubro.', icon: Search },
-  { href: '/dashboard/compras/flujo', label: 'Seguimiento', description: 'Revisar solicitudes, órdenes, recepciones y pendientes.', icon: ShoppingCart },
-  { href: '/dashboard/compras/proveedores-360', label: 'Proveedores', description: 'Ficha única con historial, contratos, facturas y desempeño.', icon: Users },
-  { href: '/dashboard/compras/documentos', label: 'Documentos', description: 'Respaldos de compra vinculados al núcleo documental de MOTIL.', icon: FileText },
+  { href: '/dashboard/compras/flujo', label: 'Seguimiento', description: 'Ver qué compra está pendiente y cuál es el siguiente paso.', icon: ShoppingCart },
+  { href: '/dashboard/compras/control-proveedores/candidatos', label: 'Cotizar', description: 'Comparar proveedores para una necesidad concreta.', icon: Search },
+  { href: '/dashboard/compras/proveedores-360', label: 'Proveedores', description: 'Consultar historial y situación de cada proveedor.', icon: Users },
 ];
 
 export default function ComprasPage() {
   const { data, error, isLoading, mutate } = useSWR<Overview>('/api/procurement/overview', fetcher, { revalidateOnFocus: false });
   const sourceStatus = useDataSourceStatus();
+  const safeMetric = (value: number | undefined) =>
+    isLoading || error || typeof value !== 'number' || !Number.isFinite(value) ? '—' : value.toLocaleString('es-CL');
+  const safeReceipts = error ? '—' : data?.operational.receipts ?? '—';
 
   return (
     <div className="space-y-6">
-      <div className="flex justify-end"><Link href="/dashboard/compras/calendario" className="inline-flex items-center rounded-md border border-border px-3 py-1.5 text-sm font-medium text-foreground hover:bg-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2">Calendario del área →</Link></div>
       <PageHeader>
         <PageHeaderContent>
           <PageHeaderEyebrow>Abastecimiento</PageHeaderEyebrow>
@@ -64,6 +67,7 @@ export default function ComprasPage() {
           </Button>
         </PageHeaderActions>
       </PageHeader>
+      <MotilCommitments area="Compras"/>
 
       <section aria-label="Resumen para reunión" className="grid gap-3 lg:grid-cols-3">
         <div className="rounded-lg border bg-card p-4">
@@ -84,31 +88,38 @@ export default function ComprasPage() {
         </div>
       </section>
 
-      <DataSourceStatusStrip
-        reviewHref="/dashboard/calidad-datos"
-        sources={[
-          sourceStatus.source('procurement', { key: 'procurement', label: 'Compras', state: 'pending', detail: 'Solicitudes, recepciones, facturas y matching operacional.' }),
-          sourceStatus.source('canonical', { key: 'canonical', label: 'Base canónica', state: 'pending', detail: 'Órdenes de compra y proveedores conciliados.' }),
-          sourceStatus.source('laudus', { key: 'laudus', label: 'Laudus', state: 'pending', detail: 'Verificando sincronización del ERP.' }),
-          { key: 'sii', label: 'SII / DTE', state: 'updated', detail: 'Evidencia fiscal disponible cuando existe un DTE importado.' },
-        ]}
-      />
-
-      <DataReceptionReadiness
-        description="Compras separa evidencia canónica y operación. Laudus aporta OC, proveedores, facturas y pagos como fuente reconciliable sin reemplazar decisiones humanas."
-        items={[
-          { label: 'Órdenes y proveedores', ready: true, detail: 'Modelo canónico disponible.' },
-          { label: 'Recepciones y facturas', ready: true, detail: 'Flujo operacional disponible.' },
-          { label: 'Revisión de diferencias', ready: true, detail: 'Three-way match y excepciones existentes.' },
-          { label: 'Laudus', ready: sourceStatus.state('laudus') === 'updated', detail: sourceStatus.state('laudus') === 'updated' ? 'ERP de compras y proveedores sincronizado.' : sourceStatus.state('laudus') === 'syncing' ? 'Sincronización Laudus en curso.' : sourceStatus.state('laudus') === 'review' ? 'La última sincronización o sus datos requieren revisión.' : sourceStatus.state('laudus') === 'offline' ? 'Conector Laudus desactivado.' : 'Verificando estado del conector Laudus.' },
-        ]}
-      />
-
-      <LaudusProcurementReadinessCard />
-
-      <LaudusProcurementReconciliationCard canEdit={data?.canEdit === true} />
-
-      <LaudusSupplierResolutionQueueCard />
+      <details className="rounded-lg border bg-card">
+        <summary className="cursor-pointer px-4 py-4 text-sm font-medium">
+          Fuentes y conciliación
+          <span className="mt-1 block text-xs font-normal text-muted-foreground">Ver estado de Laudus, diferencias y preparación de datos.</span>
+        </summary>
+        <div className="space-y-4 border-t p-4">
+          <DataSourceStatusStrip
+            reviewHref="/dashboard/calidad-datos"
+            sources={[
+              sourceStatus.source('procurement', { key: 'procurement', label: 'Compras', state: 'pending', detail: 'Solicitudes, recepciones, facturas y matching operacional.' }),
+              sourceStatus.source('canonical', { key: 'canonical', label: 'Base canónica', state: 'pending', detail: 'Órdenes de compra y proveedores conciliados.' }),
+              sourceStatus.source('laudus', { key: 'laudus', label: 'Laudus', state: 'pending', detail: 'Verificando sincronización del ERP.' }),
+              { key: 'sii', label: 'SII / DTE', state: 'updated', detail: 'Evidencia fiscal disponible cuando existe un DTE importado.' },
+            ]}
+          />
+          <DataReceptionReadiness
+            description="Compras separa evidencia canónica y operación. Las diferencias se revisan antes de modificar decisiones."
+            items={[
+              { label: 'Órdenes y proveedores', ready: true, detail: 'Modelo canónico disponible.' },
+              { label: 'Recepciones y facturas', ready: true, detail: 'Flujo operacional disponible.' },
+              { label: 'Revisión de diferencias', ready: true, detail: 'Excepciones disponibles para revisión.' },
+              { label: 'Laudus', ready: sourceStatus.state('laudus') === 'updated', detail: sourceStatus.state('laudus') === 'updated' ? 'ERP de compras y proveedores sincronizado.' : sourceStatus.state('laudus') === 'syncing' ? 'Sincronización Laudus en curso.' : sourceStatus.state('laudus') === 'review' ? 'La última sincronización o sus datos requieren revisión.' : sourceStatus.state('laudus') === 'offline' ? 'Conector Laudus desactivado.' : 'Verificando estado del conector Laudus.' },
+            ]}
+          />
+          <div className="rounded-md border bg-muted/20 px-3 py-2 text-xs text-muted-foreground">
+            OC canónicas: {safeMetric(data?.canonical.purchaseOrders)} · Proveedores: {safeMetric(data?.canonical.suppliers)} · Recepciones: {safeReceipts} · Documentos: {safeMetric(data?.operational.documents)}
+          </div>
+          <LaudusProcurementReadinessCard />
+          <LaudusProcurementReconciliationCard canEdit={data?.canEdit === true} />
+          <LaudusSupplierResolutionQueueCard />
+        </div>
+      </details>
 
       {error ? (
         <StatePanel
@@ -120,23 +131,7 @@ export default function ComprasPage() {
         />
       ) : null}
 
-      <section className="grid gap-px overflow-hidden rounded-lg border bg-border sm:grid-cols-2 xl:grid-cols-6" aria-label="Resumen de Compras">
-        {[
-          ['OC canónicas', data?.canonical.purchaseOrders],
-          ['Proveedores', data?.canonical.suppliers],
-          ['Solicitudes', data?.operational.intakeRequests],
-          ['Órdenes operativas', data?.operational.operationalOrders],
-          ['Recepciones', data?.operational.receipts],
-          ['Facturas', data?.operational.invoices],
-        ].map(([label, value]) => (
-          <div key={String(label)} className="bg-card px-4 py-4">
-            <p className="text-xs text-muted-foreground">{label}</p>
-            <p className="mt-1 text-2xl font-semibold tracking-tight">{isLoading || error || typeof value !== 'number' || !Number.isFinite(value) ? '—' : value.toLocaleString('es-CL')}</p>
-          </div>
-        ))}
-      </section>
-
-      <section className="grid gap-px overflow-hidden rounded-lg border bg-border md:grid-cols-2 xl:grid-cols-4" aria-label="Acciones de compras">
+      <section className="grid gap-px overflow-hidden rounded-lg border bg-border md:grid-cols-3" aria-label="Acciones principales de Compras">
         {shortcuts.map((item) => {
           const Icon = item.icon;
           return (
@@ -149,31 +144,21 @@ export default function ComprasPage() {
         })}
       </section>
 
-      <section className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
-        <Link href="/dashboard/compras/flujo" className="rounded-lg border p-4 hover:bg-muted/30">
-          <PackageCheck className="h-4 w-4 text-muted-foreground" />
-          <p className="mt-3 text-sm font-semibold">Flujo operacional</p>
-          <p className="mt-1 text-xs text-muted-foreground">{error ? '—' : data?.operational.receipts ?? '—'} recepciones · {error ? '—' : data?.operational.invoices ?? '—'} facturas.</p>
-        </Link>
-        <Link href="/dashboard/compras/facturas" className="rounded-lg border p-4 hover:bg-muted/30">
-          <FileText className="h-4 w-4 text-muted-foreground" />
-          <p className="mt-3 text-sm font-semibold">Finanzas de proveedor</p>
-          <p className="mt-1 text-xs text-muted-foreground">{error ? '—' : data?.operational.accountsPayable ?? '—'} cuentas por pagar registradas.</p>
-        </Link>
-        <Link href="/dashboard/compras/documentos" className="rounded-lg border p-4 hover:bg-muted/30">
-          <FileText className="h-4 w-4 text-muted-foreground" />
-          <p className="mt-3 text-sm font-semibold">Documentos</p>
-          <p className="mt-1 text-xs text-muted-foreground">{error ? '—' : data?.operational.documents ?? '—'} documentos activos en el núcleo documental.</p>
-        </Link>
-        <Link href="/dashboard/compras/fuentes" className="rounded-lg border p-4 hover:bg-muted/30">
-          <Database className="h-4 w-4 text-muted-foreground" />
-          <p className="mt-3 text-sm font-semibold">Fuentes</p>
-          <p className="mt-1 text-xs text-muted-foreground">Provenance de OC y proveedores canónicos, separando baseline de archivo original.</p>
-        </Link>
-      </section>
+      <details className="rounded-lg border bg-card">
+        <summary className="cursor-pointer px-4 py-3 text-sm font-medium">Más herramientas</summary>
+        <div className="grid gap-px border-t bg-border sm:grid-cols-2 lg:grid-cols-4">
+          {[
+            ['/dashboard/compras/facturas','Facturas y pagos'],
+            ['/dashboard/compras/documentos','Documentos'],
+            ['/dashboard/compras/fuentes','Fuentes'],
+            ['/dashboard/compras/calendario','Calendario'],
+          ].map(([href,label]) => <Link key={href} href={href} className="bg-card px-4 py-3 text-sm font-medium hover:bg-muted/30">{label}<ArrowRight className="ml-2 inline h-3.5 w-3.5 text-muted-foreground"/></Link>)}
+        </div>
+      </details>
 
       <section aria-labelledby="compras-pendientes" className="space-y-3">
         <div><h2 id="compras-pendientes" className="text-lg font-semibold tracking-tight">Qué necesita atención</h2><p className="text-sm text-muted-foreground">Pendientes y siguientes pasos del flujo de abastecimiento.</p></div>
+        <MaintenanceSupplyHandoffs />
         <OperationalPipelineBoard />
       </section>
     </div>

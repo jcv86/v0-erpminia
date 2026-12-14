@@ -25,14 +25,14 @@ export default function AdminRolesPage() {
         <PageHeaderContent>
           <PageHeaderEyebrow>Administración</PageHeaderEyebrow>
           <PageHeaderTitle>Roles y cargos</PageHeaderTitle>
-          <PageHeaderDescription>Asigna cargos y controla el acceso por módulo. Los cambios de matriz requieren aprobación de Jefatura de Área y Gerencia antes de aplicarse.</PageHeaderDescription>
+          <PageHeaderDescription>Asigna cargos y controla el acceso por módulo. Los cambios de matriz requieren una solicitud y la aprobación definida para el cargo.</PageHeaderDescription>
         </PageHeaderContent>
         <PageHeaderActions><Button asChild variant="outline" size="sm"><Link href="/dashboard/admin/roles/aprobaciones">Ver aprobaciones</Link></Button></PageHeaderActions>
       </PageHeader>
 
       <div className="flex items-start gap-3 border-l-2 border-primary/40 pl-4 text-sm">
         <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
-        <div><p className="font-medium">Doble validación obligatoria</p><p className="mt-1 text-muted-foreground">Una solicitud no modifica permisos hasta completar ambas aprobaciones. El solicitante no puede aprobar su propio cambio.</p></div>
+        <div><p className="font-medium">Aprobación y trazabilidad</p><p className="mt-1 text-muted-foreground">Los permisos no cambian hasta una decisión autorizada. La aprobación única solo aplica con una política habilitada y no permite elevar los permisos del propio cargo administrativo.</p></div>
       </div>
 
       <Tabs defaultValue="assign" className="w-full">

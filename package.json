@@ -6,11 +6,11 @@
   "scripts": {
     "dev": "next dev",
     "prebuild": "pnpm migrations:check && pnpm lint:eslint",
-    "build": "next build",
+    "build": "NODE_OPTIONS=--max-old-space-size=6144 next build",
     "start": "next start",
     "lint": "pnpm lint:eslint && pnpm typecheck",
     "lint:eslint": "pnpm dlx eslint@10.10.0 tests scripts --max-warnings=0",
-    "typecheck": "node --max-old-space-size=3584 ./node_modules/typescript/bin/tsc --noEmit",
+    "typecheck": "node --max-old-space-size=6144 ./node_modules/typescript/bin/tsc --noEmit",
     "test": "node --test tests/*.test.mjs",
     "migrations:check": "node scripts/check-migration-versions.mjs",
     "security:secrets": "node scripts/check-repository-secrets.mjs",

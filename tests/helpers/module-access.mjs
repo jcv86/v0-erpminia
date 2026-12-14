@@ -3,11 +3,11 @@ import { stripTypeScriptTypes } from 'node:module';
 import vm from 'node:vm';
 
 const raw = readFileSync(new URL('../../lib/api/module-access.ts', import.meta.url), 'utf8');
-const source = stripTypeScriptTypes(raw.replace(/^import .*;\n/gm, '')).replace(/export /g, '');
+const source = stripTypeScriptTypes(raw.replace(/^import\s+(?:[\s\S]*?\sfrom\s+)?['"][^'"]+['"];?\r?\n/gm, '')).replace(/export /g, '');
 
 // Execute the production functions; only the network and signed session boundary are mocked.
 export function loadModuleAccess(client, session = { user: { id: 'user-a' }, role: 'worker' }) {
-  return vm.runInNewContext(`(function () { ${source}\nreturn {getUserModuleAccess, getModuleAccessLevel, requireModuleAccess}; })()`, {
+  return vm.runInNewContext('(function () { ' + source + '\nreturn {getUserModuleAccess, getModuleAccessLevel, requireModuleAccess}; })()', {
     getSupabaseServerClient: () => client,
     resolveAuthContext: async () => session,
     NextResponse: { json: (body, options) => ({ body, status: options.status }) },

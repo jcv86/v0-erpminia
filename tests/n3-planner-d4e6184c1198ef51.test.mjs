@@ -1,0 +1,6 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+const m=await import(process.env.N3_PLANNER_BASELINE==='1'?"file:///tmp/n3-preflight/base/lib/api/hse-data.ts":"../lib/api/hse-data.ts");
+const cases=JSON.parse("[{\"args\":[{\"id\":\"epp-1\",\"cargo_puesto\":\"Mecánico\",\"elemento_epp\":\"Casco\"}],\"expected\":{\"id\":\"epp-1\",\"cargo\":\"Mecánico\",\"personal_nombre\":\"Mecánico\",\"epp_elemento\":\"Casco\",\"cantidad\":0,\"fecha_entrega\":null,\"estado_anterior\":\"nuevo\",\"devolucion_requerida\":false,\"fecha_devolucion\":null,\"frecuencia_reemplazo\":null,\"marca_modelo\":null,\"activo\":true},\"baseline_fail\":true},{\"args\":[{\"id\":\"epp-2\",\"updated_at\":\"2026-04-03T10:00:00Z\",\"created_at\":\"2026-04-01T10:00:00Z\"}],\"expected\":{\"id\":\"epp-2\",\"cargo\":\"Cargo sin definir\",\"personal_nombre\":\"Cargo sin definir\",\"epp_elemento\":\"Elemento EPP\",\"cantidad\":0,\"fecha_entrega\":\"2026-04-03T10:00:00Z\",\"estado_anterior\":\"nuevo\",\"devolucion_requerida\":false,\"fecha_devolucion\":null,\"frecuencia_reemplazo\":null,\"marca_modelo\":null,\"activo\":true},\"baseline_fail\":false}]");
+test('case 1',async()=>assert.deepEqual(await m["mapHseEpp"](...cases[0].args),cases[0].expected));
+test('case 2',async()=>assert.deepEqual(await m["mapHseEpp"](...cases[1].args),cases[1].expected));

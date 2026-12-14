@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { resolveAuthContext } from '@/lib/api/auth-session';
 import { getModuleAccessLevel, MODULE_KEYS } from '@/lib/api/module-access';
 import { getSupabaseServerClient } from '@/lib/supabase-server';
+import { LAPATAGUA_ORGANIZATION_ID } from '@/lib/api/lapatagua-eecc-portal';
 
 export const dynamic = 'force-dynamic';
 
@@ -10,6 +11,7 @@ export const dynamic = 'force-dynamic';
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const auth = await resolveAuthContext(request);
   if (!auth) return NextResponse.json({ error: 'No autenticado' }, { status: 401 });
+  if ((auth.organizationId || auth.user.organization_id) !== LAPATAGUA_ORGANIZATION_ID) return NextResponse.json({ error: 'Sin acceso a esta organización' }, { status: 403 });
   const legalAccess = await getModuleAccessLevel(auth.user.id,auth.role,MODULE_KEYS.LEGAL_EECC);
   const hseAccess = await getModuleAccessLevel(auth.user.id,auth.role,MODULE_KEYS.HSE_DOCUMENTACION);
   if (legalAccess !== 'ED' && hseAccess !== 'ED') return NextResponse.json({error:'Sin permiso de revisión'}, {status:403});

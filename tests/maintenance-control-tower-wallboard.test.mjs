@@ -112,7 +112,7 @@ test('wallboard avoids technical abbreviations in visible maintenance labels', (
   assert.match(source, /Estado preventivo/);
   assert.match(source, /Horas de órdenes cerradas/);
   assert.match(source, /MetricBar label="Reales"/);
-  assert.match(source, /Productos de Bodega vinculados/);
+  assert.match(source, /Insumos de OT vinculados a Bodega/);
   assert.doesNotMatch(source, /label="MP vencidas"/);
   assert.doesNotMatch(source, /label="HH /);
   assert.doesNotMatch(source, /label="SKUs /);
@@ -152,12 +152,12 @@ test('wallboard turns coordination and fleet into TV-legible real-data charts', 
 
 
 test('wallboard typography follows MOTIL corporate hierarchy', () => {
-  assert.match(source, /font-heading text-4xl font-semibold/);
+  assert.match(source, /font-heading text-2xl font-semibold[^"]*sm:text-4xl/);
   assert.match(source, /font-heading text-xl font-semibold/);
   assert.match(source, /font-heading text-2xl font-semibold/);
   assert.doesNotMatch(source, /text-\[10px\]/);
   assert.doesNotMatch(source, /text-\[11px\]/);
-  assert.doesNotMatch(source, /text-xs/);
+  assert.match(source, /text-xs(?:[^"])*sm:text-sm/);
 });
 
 
@@ -175,20 +175,21 @@ test('wallboard routes dashboard entry to standalone monitor', async () => {
 });
 
 
-test('wallboard fits viewport and disables internal scrolling', () => {
+test('wallboard keeps controls in view and scrolls content when the slide exceeds the viewport', () => {
   assert.match(source, /fixed inset-0 z-\[9999\]/);
   assert.match(source, /h-\[100dvh\]/);
-  assert.match(source, /min-h-0 flex-1 overflow-hidden rounded-lg/);
-  assert.doesNotMatch(source, /overflow-y-auto overscroll-contain/);
+  assert.match(source, /min-h-0 flex-1 overflow-y-auto overflow-x-hidden rounded-lg/);
+  assert.match(source, /<footer[^>]+shrink-0/);
 });
 
 
-test('fixed wallboard adapts row visibility automatically to viewport height', () => {
+test('fixed wallboard adjusts density and keeps the review rows accessible at short heights', () => {
   assert.match(source, /rows\.slice\(0, 8\)/);
   assert.match(source, /open\.slice\(0, 8\)/);
   assert.match(source, /sites\.slice\(0, 8\)/);
   assert.match(source, /max-height: 820px/);
   assert.match(source, /max-height: 700px/);
+  assert.doesNotMatch(source, /tower-review-row:nth-child/);
   assert.match(source, /attention\.slice\(0, 6\)/);
   assert.match(source, /signals\.slice\(0, 6\)/);
 });

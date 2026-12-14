@@ -76,12 +76,9 @@ export default function SostenibilidadDashboard() {
 
   const trend = overview?.trend === 'mejorando' ? 'Mejorando' : overview?.trend === 'empeorando' ? 'Empeorando' : overview ? 'Estable' : 'Sin fuente';
   const metrics = [
-    { label: 'Cumplimiento', value: overview ? `${overview.compliance_score.toLocaleString('es-CL', { maximumFractionDigits: 1 })}%` : '—', detail: trend },
     { label: 'NC abiertas', value: overview ? overview.open_ncs.toLocaleString('es-CL') : '—', detail: overview ? `${overview.total_ncs} registradas` : 'Sin resumen disponible' },
     { label: 'Acciones vencidas', value: overview ? overview.overdue_cas.toLocaleString('es-CL') : '—', detail: 'Sólo acciones con vencimiento acreditado' },
-    { label: 'Inspecciones internas', value: value(internalInspectionCount), detail: 'Fuente específica' },
-    { label: 'Inspecciones externas', value: value(externalInspectionCount), detail: 'Fuente específica' },
-    { label: 'Documentos HSE', value: value(docCount), detail: 'Biblioteca HSE' },
+    { label: 'Cumplimiento', value: overview ? `${overview.compliance_score.toLocaleString('es-CL', { maximumFractionDigits: 1 })}%` : '—', detail: trend },
   ];
 
   // Cuatro pilares originales de Sostenibilidad (estructura canónica anterior al dashboard).
@@ -145,8 +142,8 @@ export default function SostenibilidadDashboard() {
         </div>
       </section>
 
-      <section aria-label="Estado de Sostenibilidad" className="grid gap-px overflow-hidden rounded-lg border bg-border sm:grid-cols-2 xl:grid-cols-6">
-        {metrics.map((metric) => <div key={metric.label} className="bg-card px-4 py-4"><p className="text-xs text-muted-foreground">{metric.label}</p><p className="mt-1 text-2xl font-semibold tracking-tight">{overviewLoading && ['Cumplimiento','NC abiertas','Acciones vencidas'].includes(metric.label) ? '—' : metric.value}</p><p className="mt-1 text-xs text-muted-foreground">{metric.detail}</p></div>)}
+      <section aria-label="Estado de Sostenibilidad" className="grid gap-px overflow-hidden rounded-lg border bg-border sm:grid-cols-3">
+        {metrics.map((metric) => <div key={metric.label} className="bg-card px-4 py-4"><p className="text-xs text-muted-foreground">{metric.label}</p><p className="mt-1 text-2xl font-semibold tracking-tight">{overviewLoading ? '—' : metric.value}</p><p className="mt-1 text-xs text-muted-foreground">{metric.detail}</p></div>)}
       </section>
 
       <section className="space-y-3" aria-labelledby="sustainability-areas">
@@ -159,17 +156,22 @@ export default function SostenibilidadDashboard() {
         </div>
       </section>
 
-      <section className="space-y-3 border-t pt-5">
-        <div><h2 className="text-lg font-semibold tracking-tight">Accesos</h2><p className="text-sm text-muted-foreground">Abre directamente el flujo que necesitas.</p></div>
-        <div className="flex flex-wrap gap-2">
-          <Button asChild variant="outline"><Link href="/dashboard/sostenibilidad/prevencion-riesgos/capacitaciones">Capacitaciones</Link></Button>
-          <Button asChild variant="outline"><Link href="/dashboard/sostenibilidad/prevencion-riesgos/epp">EPP</Link></Button>
-          <Button asChild variant="outline"><Link href="/dashboard/sostenibilidad/prevencion-riesgos/inspecciones-externas">Inspecciones externas</Link></Button>
-          <Button asChild variant="outline"><Link href="/dashboard/sostenibilidad/medio-ambiente">Medio ambiente</Link></Button>
-          <Button asChild variant="outline"><Link href="/dashboard/sostenibilidad/comunidades">Comunidades</Link></Button>
-          <Button asChild variant="outline"><Link href="/dashboard/sostenibilidad/reportes">Reportes</Link></Button>
+      <details className="rounded-lg border bg-card">
+        <summary className="cursor-pointer px-4 py-3 text-sm font-medium">
+          Más herramientas
+          <span className="mt-1 block text-xs font-normal text-muted-foreground">Capacitaciones, EPP, inspecciones externas y reportes.</span>
+        </summary>
+        <div className="grid gap-px border-t bg-border sm:grid-cols-2 lg:grid-cols-3">
+          {[
+            ['/dashboard/sostenibilidad/prevencion-riesgos/capacitaciones','Capacitaciones'],
+            ['/dashboard/sostenibilidad/prevencion-riesgos/epp','EPP'],
+            ['/dashboard/sostenibilidad/prevencion-riesgos/inspecciones-externas','Inspecciones externas'],
+            ['/dashboard/sostenibilidad/medio-ambiente','Medio ambiente'],
+            ['/dashboard/sostenibilidad/comunidades','Comunidades'],
+            ['/dashboard/sostenibilidad/reportes','Reportes'],
+          ].map(([href,label]) => <Link key={href} href={href} className="bg-card px-4 py-3 text-sm font-medium hover:bg-muted/30">{label}<ArrowRight className="ml-2 inline h-3.5 w-3.5 text-muted-foreground"/></Link>)}
         </div>
-      </section>
+      </details>
     </div>
   );
 }

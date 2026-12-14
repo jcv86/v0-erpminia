@@ -4,14 +4,16 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { runInNewContext } from 'node:vm';
 import typescript from 'typescript';
+import { isHistoricalLaudusConsumption } from '../lib/maintenance/historical-laudus-consumption.mjs';
 
 const source = readFileSync(resolve(process.cwd(), 'app/api/bodega/maintenance-supply/route.ts'), 'utf8');
 const ORG = '2bd7fe06-8e4f-4a3a-b261-e3f5d8aa3dee';
 const PRODUCT = '22222222-2222-4222-8222-222222222222';
 
-function buildCase(stock) {
+function buildCase(stock, { historical = false, accessOrganizationId = ORG } = {}) {
   const calls = [];
   const data = {
+    organizations: [{ id: ORG, slug: 'n3uralia' }],
     work_order_material_requirements: [{
       id: 'req-1', work_order_id: 'ot-1', canonical_product_id: PRODUCT,
       quantity_required: 4, quantity_available: 10, quantity_shortage: 0,
@@ -19,14 +21,17 @@ function buildCase(stock) {
     }],
     bodega_stock_source_authority_service_v1: [{
       authority_state: 'laudus_primary', authority_reason: 'Corte verificado',
-      latest_laudus_stock_sync: null, latest_laudus_stock_date: null,
+      latest_laudus_stock_sync: null, latest_laudus_stock_date: historical ? '2026-12-10' : null,
     }],
     maintenance_work_orders: [{
       id: 'ot-1', work_order_number: 'OT-1', title: 'Cambiar repuesto',
-      status: 'open', priority: 'high', scheduled_date: null,
+      status: historical ? 'completed' : 'open', priority: 'high', scheduled_date: null,
     }],
     canonical_products_v1: [{ id: PRODUCT, product_code: 'ABC', name: 'Repuesto ABC', unit: 'UD' }],
-    work_order_material_approval_installations: [],
+    work_order_material_approval_installations: historical ? [{
+      requirement_id: 'req-1', work_order_id: 'ot-1', canonical_product_id: PRODUCT,
+      installed_quantity: 4, warehouse_reconciliation_status: 'pending', confirmed_at: '2026-11-20T12:00:00Z',
+    }] : [],
     laudus_central_warehouse_stock_reconciliation_v1: Array.isArray(stock)
       ? stock
       : stock ? [{
@@ -41,7 +46,7 @@ function buildCase(stock) {
     if (!rowSet) throw new Error('Unexpected query: ' + table);
     const query = {
       select() { return this; },
-      eq(column, value) { if (column === 'organization_id') assert.equal(value, ORG); return this; },
+      eq(column, value) { if (column === 'organization_id' || (table === 'organizations' && column === 'id')) assert.equal(value, ORG); return this; },
       neq() { return this; },
       order() { return this; },
       limit() { return this; },
@@ -62,8 +67,9 @@ function buildCase(stock) {
   const modules = {
     'next/server': { NextResponse: { json(body, options = {}) { return { body, status: options.status || 200 }; } } },
     '@/lib/api/organization-context': { getOrganizationContext: async () => ({ ok: true, organizationId: ORG, userId: 'operator-1', supabase }) },
-    '@/lib/api/module-access': { MODULE_KEYS: { BODEGA_INVENTARIO: 'bodega_inventario' }, requireModuleAccess: async () => ({ authorized: true }) },
+    '@/lib/api/module-access': { MODULE_KEYS: { BODEGA_INVENTARIO: 'bodega_inventario' }, requireModuleAccess: async () => ({ authorized: true, organizationId: accessOrganizationId, user: { id: 'operator-1' } }) },
   };
+  modules['@/lib/maintenance/historical-laudus-consumption.mjs'] = { isHistoricalLaudusConsumption };
   runInNewContext(output.outputText, {
     module, exports: module.exports,
     require(name) { if (!modules[name]) throw new Error('Unexpected module ' + name); return modules[name]; },
@@ -146,4 +152,22 @@ test('an unconfirmed OT requirement is not shown as an installed or issued mater
   assert.equal(result.body.rows[0].installationReconciliationStatus, null);
   assert.match(result.body.installationQuantityMeaning, /No representa retiro, vale ni descuento/);
   assert.equal(calls.some((call) => call.table === 'work_order_material_approval_installations'), true);
+});
+
+
+test('historical supervisor confirmations remain read-only and do not change observed stock', async () => {
+  const result = await buildCase('matched', { historical: true }).GET({});
+  assert.equal(result.status, 200);
+  assert.equal(result.body.rows[0].historicalLaudusConsumption, true);
+  assert.equal(result.body.rows[0].reportedInstalledQuantity, 4);
+  assert.equal(result.body.rows[0].installationReconciliationStatus, 'pending');
+  assert.equal(result.body.rows[0].observedLaudusQuantity, 23);
+  assert.equal(result.body.readOnly, true);
+});
+
+test('an inconsistent access organization is rejected before any inventory query', async () => {
+  const { GET, calls } = buildCase('matched', { accessOrganizationId: 'different-tenant' });
+  const result = await GET({});
+  assert.equal(result.status, 403);
+  assert.equal(calls.length, 0);
 });

@@ -3,9 +3,7 @@ export const dynamic = 'force-dynamic';
 import { NextRequest, NextResponse } from 'next/server';
 import { getSupabaseServerClient } from '@/lib/supabase-server';
 import {
-  ensurePortalCarpeta,
-  findMatchingEeccRecords,
-  normalizeRutDigits,
+  resolvePortalSession,
   summarizePortalSession,
   verifySubcontractorCookieValue,
 } from '@/lib/subcontractor-session';
@@ -21,23 +19,10 @@ export async function GET(request: NextRequest) {
     }
 
     const supabase = getSupabaseServerClient();
-    const rut = normalizeRutDigits(session.user.rut);
-    const eeccList = await findMatchingEeccRecords(supabase, rut);
-
-    if (eeccList.length === 0) {
-      return NextResponse.json(
-        { error: 'No existe una EECC registrada para este RUT' },
-        { status: 404 }
-      );
-    }
-
-    const eecc = eeccList.find((item) => item.is_active) || eeccList[0];
-    const carpetaResult = await ensurePortalCarpeta(supabase, eecc, rut);
+    const access = await resolvePortalSession(supabase, session.user);
+    if (!access) return NextResponse.json({ error: 'No autorizado' }, { status: 401 });
     const portalSession = summarizePortalSession(
-      rut,
-      eeccList,
-      carpetaResult.carpeta,
-      carpetaResult.warning
+      session.user.rut, [access.eecc], access.carpeta, access.warning,
     );
 
     return NextResponse.json({

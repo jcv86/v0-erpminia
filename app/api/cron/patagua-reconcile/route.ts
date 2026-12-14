@@ -2,69 +2,79 @@ export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
 
 import { NextRequest, NextResponse } from 'next/server';
-import { greenDb, GREEN_NO_STORE } from '@/lib/messages/greenapi';
-import { syncGreenApiGroupHistory } from '@/lib/messages/greenapi-history-sync';
+import { greenDb, greenInstance, GREEN_NO_STORE } from '@/lib/messages/greenapi';
+import { publicHistoryState } from '@/lib/messages/greenapi-history-sync';
+import { isExcludedMotilWhatsappGroup } from '@/lib/messages/greenapi-group-scope';
+import { minasMailConfig, runMinasMailIntake } from '@/lib/production/minas-mail-intake';
+import { runDailyMaintenanceMailStage } from '@/lib/maintenance/daily-maintenance-mail-stage';
 
-// Twice-daily source reconciliation. Email is deliberately read-only here:
-// Gmail catch-up must be connected to an authenticated cursor-based worker.
+// One 15-minute mail/reconciliation job. The existing 15-minute WhatsApp history
+// worker owns provider recovery; reuse its persisted checkpoints here.
 export async function GET(request: NextRequest) {
   const secret = process.env.CRON_SECRET;
   if (!secret || secret.length < 24 || request.headers.get('authorization') !== 'Bearer ' + secret)
     return NextResponse.json({ error: 'No autorizado' }, { status: 401, headers: GREEN_NO_STORE });
-
-  // Four UTC candidates cover Chilean winter/summer time without extra recovery runs.
-  // A 00:00 UTC candidate is the previous Chilean calendar day at 20:00.
-  const chileHour = Number(new Intl.DateTimeFormat('en-GB', {
-    timeZone: 'America/Santiago', hour: '2-digit', hourCycle: 'h23',
-  }).format(new Date()));
-  if (chileHour !== 8 && chileHour !== 20) {
-    return NextResponse.json({ ok: true, skipped: true, reason: 'outside_chile_window' },
-      { headers: GREEN_NO_STORE });
-  }
+  if (process.env.VERCEL_ENV !== 'production')
+    return NextResponse.json({ error: 'disabled_nonproduction' }, { status: 403, headers: GREEN_NO_STORE });
 
   const db = greenDb();
-  const [email, whatsapp, attachments] = await Promise.all([
-    db.from('motil_email_source_manifest').select('email_sent_at,ingest_state,download_state')
-      .order('email_sent_at', { ascending: false }).limit(1),
-    db.from('motil_whatsapp_messages').select('occurred_at')
-      .order('occurred_at', { ascending: false }).limit(1),
-    db.from('motil_whatsapp_attachments').select('id', { count: 'exact', head: true })
-      .in('download_status', ['unavailable', 'unsupported']),
+  const config = minasMailConfig();
+  const intake = await runMinasMailIntake(db);
+  const maintenance = await runDailyMaintenanceMailStage(db, config?.org ?? null);
+  if (!config) {
+    console.error('[patagua-reconcile] mail configuration unavailable', {status:intake.status});
+    return NextResponse.json({ok:false,minas_mail_intake:intake,maintenance,error:'mail_not_configured'},
+      {status:503,headers:GREEN_NO_STORE});
+  }
+
+  const org=config.org;
+  const signal=AbortSignal.timeout(8000);
+  const [email,groups,attachments,cross]=await Promise.all([
+    db.from('motil_email_source_manifest').select('email_sent_at')
+      .eq('organization_id',org).order('email_sent_at',{ascending:false}).limit(1).abortSignal(signal),
+    db.from('motil_whatsapp_groups').select('id,chat_id,history_checked_at,history_sync_state')
+      .eq('organization_id',org).eq('instance_id',greenInstance()).eq('enabled',true)
+      .limit(50).abortSignal(signal),
+    db.from('motil_whatsapp_attachments').select('id',{count:'exact',head:true})
+      .eq('organization_id',org).in('download_status',['unavailable','unsupported']).abortSignal(signal),
+    db.rpc('motil_whatsapp_excel_report_links_v1',
+      {p_organization_id:org},{count:'exact',head:true}).abortSignal(signal),
   ]);
-  if (email.error || whatsapp.error || attachments.error) {
-    console.error('[patagua-reconcile] source query failed', {
-      email: email.error?.code, whatsapp: whatsapp.error?.code, attachments: attachments.error?.code,
-    });
-    return NextResponse.json({ ok: false, error: 'source_query_failed' },
-      { status: 503, headers: GREEN_NO_STORE });
-  }
-
-  let recovery: Awaited<ReturnType<typeof syncGreenApiGroupHistory>> | null = null;
-  let recoveryError: string | null = null;
-  try { recovery = await syncGreenApiGroupHistory(); }
-  catch (error) {
-    recoveryError = error instanceof Error ? error.message : 'recovery_failed';
-  }
-
-  const latestEmail = email.data?.[0]?.email_sent_at || null;
-  const latestWhatsapp = whatsapp.data?.[0]?.occurred_at || null;
-  const now = Date.now();
+  const now=Date.now();
   const ageHours = (date: string | null) => date ? Math.round((now - Date.parse(date)) / 3600000 * 10) / 10 : null;
-  const emailLagHours = ageHours(latestEmail);
-  const whatsappLagHours = ageHours(latestWhatsapp);
-  const staleEmail = emailLagHours === null || emailLagHours > 36;
-  const staleWhatsapp = whatsappLagHours === null || whatsappLagHours > 36;
-  const ok = !staleEmail && !staleWhatsapp && !recoveryError && recovery?.failures === 0;
-  const result = {
-    ok, checked_at: new Date(now).toISOString(),
-    email: { latest_source_at: latestEmail, lag_hours: emailLagHours,
-      status: staleEmail ? 'stale_manifest_requires_gmail_backfill' : 'fresh_manifest' },
-    whatsapp: { latest_event_at: latestWhatsapp, lag_hours: whatsappLagHours,
-      status: staleWhatsapp ? 'stale' : 'fresh', recovery },
-    attachments: { unavailable_or_unsupported: attachments.count ?? null },
-    recovery_error: recoveryError,
-    note: 'This reconciles source freshness and recovers WhatsApp history; it does not import Gmail or promote canonical operational records.',
+  const active=(groups.data??[]).filter(group=>!isExcludedMotilWhatsappGroup(group.chat_id));
+  let verified=0,gaps=0;
+  for(const group of active){
+    const state=publicHistoryState(group.history_sync_state);
+    const age=now-Date.parse(group.history_checked_at??'');
+    if(state?.coverage==='gap_possible')gaps++;
+    if(state?.coverage==='overlap'&&Number.isFinite(age)&&age>=0&&age<=30*60_000)verified++;
+  }
+  const whatsappStatus=groups.error||!active.length||active.length>=50?'unverified':
+    gaps>0?'gap_possible':verified===active.length?'fresh':'stale_or_unverified';
+  const linkCount=!cross.error&&typeof cross.count==='number'?cross.count:null;
+  const crossStatus=linkCount===null?'unavailable':linkCount>0?'review_required':'checked';
+  const latestEmail=email.data?.[0]?.email_sent_at??null;
+  const mailChecked=(intake.status==='checked'||intake.status==='review_required')&&maintenance.status==='checked';
+  const sourceQueriesOk=!email.error&&!groups.error&&!attachments.error&&linkCount!==null;
+  const ok=mailChecked&&whatsappStatus==='fresh'&&sourceQueriesOk;
+  const progressing=(intake.status==='backlog'||maintenance.status==='backlog')&&
+    maintenance.status!=='partial'&&whatsappStatus==='fresh'&&sourceQueriesOk;
+  const result={
+    ok,mode:'periodic_reconciliation',checked_at:new Date(now).toISOString(),
+    email:{latest_source_at:latestEmail,lag_hours:ageHours(latestEmail),status:email.error?'source_unavailable':intake.status},
+    minas_mail_intake:intake,maintenance,
+    whatsapp:{status:whatsappStatus,groups:active.length,verified_groups:verified,coverage_gaps:gaps},
+    attachments:{unavailable_or_unsupported:attachments.error?null:attachments.count??null},
+    cross_source:{status:crossStatus,report_message_links:linkCount,window_days:30,changes_canonical_state:false},
+    note:'Reuses WhatsApp checkpoints and compares exact Excel/WhatsApp evidence links; it does not promote canonical operational records.',
   };
-  if (!ok) console.error('[patagua-reconcile] degraded', JSON.stringify(result));
-  return NextResponse.json(result, { status: ok ? 200 : 503, headers: GREEN_NO_STORE });
+  console.info('[patagua-reconcile] periodic result',{
+    status:ok?'checked':progressing?'backlog':'degraded',
+    mail:intake.status,discovered:intake.discovered,accounted:intake.accounted,remaining:intake.remaining,errors:intake.errors,
+    maintenance:maintenance.status,staged:maintenance.staged,whatsapp:whatsappStatus,
+    groups:active.length,verified,gaps,cross_source:crossStatus,report_message_links:linkCount,
+    cross_error:cross.error?.code??null,
+  });
+  return NextResponse.json(result,{status:ok?200:progressing?202:503,headers:GREEN_NO_STORE});
 }

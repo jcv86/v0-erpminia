@@ -16,5 +16,7 @@ test('correction re-submits to L1 Legal review and notifies Elias',()=>{
 });
 test('contractor sees objections and can resend',()=>{
  assert.match(ui,/doc\.l1_observaciones \|\| doc\.l2_observaciones/);
- assert.match(ui,/isCorrection=\{session\.carpeta\?\.status === 'rechazado'\}/);
+ assert.match(ui,/const isCorrection = status === 'rechazado'/);
+ assert.match(ui,/isCorrection=\{isCorrection\}/);
+ assert.match(ui,/!isCorrection \|\| observedCount === 0/);
 });

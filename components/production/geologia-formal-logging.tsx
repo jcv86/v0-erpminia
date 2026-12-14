@@ -108,7 +108,7 @@ export function GeologiaFormalLogging({holeId}:{holeId:string}) {
             {row.rqd_pct!=null?<p>RQD: {row.rqd_pct}%</p>:null}
           </div>
           {row.reviewer_comment?<p className="mt-3 text-xs text-muted-foreground">Revisión: {row.reviewer_comment}</p>:null}
-          {data.canWrite&&row.status==='draft'?<div className="mt-3 flex flex-wrap gap-2"><Button size="sm" variant="outline" disabled={busyId===row.id} onClick={()=>startEdit(row)}>Editar observaciones</Button><Button size="sm" disabled={busyId===row.id} onClick={()=>void transition(row.id,'submitted')}>Enviar a revisión</Button></div>:null}
+          {data.canWrite&&row.status==='draft'&&row.created_by===data.viewerId?<div className="mt-3 flex flex-wrap gap-2"><Button size="sm" variant="outline" disabled={busyId===row.id} onClick={()=>startEdit(row)}>Editar observaciones</Button><Button size="sm" disabled={busyId===row.id} onClick={()=>void transition(row.id,'submitted')}>Enviar a revisión</Button></div>:null}
           {data.canWrite&&row.status==='submitted'&&row.created_by===data.viewerId?<p className="mt-3 text-xs text-muted-foreground">Enviado a revisión: este registro debe ser evaluado por otro profesional autorizado.</p>:null}
           {data.canWrite&&row.status==='submitted'&&row.created_by!==data.viewerId?<div className="mt-3 space-y-2">
             <label className="block text-xs text-muted-foreground" htmlFor={'review-'+row.id}>Comentario del revisor (obligatorio)</label>
@@ -121,7 +121,7 @@ export function GeologiaFormalLogging({holeId}:{holeId:string}) {
                 onClick={()=>void transition(row.id,'rejected')}>Rechazar</Button>
               <Button size="sm" variant="ghost" disabled={busyId===row.id} onClick={()=>void transition(row.id,'draft')}>Devolver a borrador</Button>
             </div>
-            <p className="text-xs text-muted-foreground">El creador del intervalo no puede aprobar ni rechazar su propio registro. El servidor verifica esta condición.</p>
+            <p className="text-xs text-muted-foreground">La revisión corresponde a un profesional que no haya creado ni editado el intervalo.</p>
           </div>:null}
         </article>)}</div>:<p className="mt-3 text-sm text-muted-foreground">No hay registros geológicos formales para este sondaje. La evidencia operacional sigue disponible por separado.</p>}
       </div>

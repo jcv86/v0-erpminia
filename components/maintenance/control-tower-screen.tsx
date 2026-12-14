@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import useSWR from 'swr';
@@ -25,11 +26,22 @@ import {
 import { Badge } from '@/components/ui/badge';
 import { StatePanel } from '@/components/ui/state-panel';
 import { cn } from '@/lib/utils';
+import { AVAILABILITY_EXCEPTION_LABELS } from '@/lib/maintenance/reported-availability-review.mjs';
+import type { ReviewSummary } from '@/lib/maintenance/reported-availability-review.mjs';
+import type { DailyRecoveryFocus } from '@/lib/maintenance/daily-recovery-focus.mjs';
+import type { RecoveryCommitmentPayload } from '@/lib/maintenance/recovery-commitments.mjs';
+
+class TowerRequestError extends Error {
+  constructor(readonly status: number) {
+    super('No fue posible cargar la Torre de Control');
+  }
+}
 
 const fetcher = async (url: string) => {
   const response = await fetch(url, { credentials: 'include', cache: 'no-store' });
+  if (!response.ok) throw new TowerRequestError(response.status);
   const payload = await response.json().catch(() => null);
-  if (!response.ok) throw new Error(payload?.error || 'No fue posible cargar la Torre de Control');
+  if (!payload?.generatedAt || !payload?.summary) throw new TowerRequestError(502);
   return payload;
 };
 
@@ -42,11 +54,20 @@ const slides = [
   { key: 'management', label: 'Indicadores de gestión', question: '¿Cómo está respondiendo el área de mantenimiento?', icon: BarChart3 },
 ] as const;
 
-const number = (value: unknown, digits = 1) => {
-  if (value === null || value === undefined || value === '') return '—';
+const finiteNumber = (value: unknown) => {
+  if (typeof value !== 'number' && (typeof value !== 'string' || !value.trim())) return null;
   const parsed = Number(value);
-  if (!Number.isFinite(parsed)) return '—';
-  return new Intl.NumberFormat('es-CL', { maximumFractionDigits: digits }).format(parsed);
+  return Number.isFinite(parsed) ? parsed : null;
+};
+
+const number = (value: unknown, digits = 1) => {
+  const parsed = finiteNumber(value);
+  return parsed === null ? '—' : new Intl.NumberFormat('es-CL', { maximumFractionDigits: digits }).format(parsed);
+};
+
+const percentage = (value: unknown) => {
+  const parsed = finiteNumber(value);
+  return parsed !== null && parsed >= 0 && parsed <= 100 ? parsed : null;
 };
 
 const SANTIAGO_TIME_ZONE = 'America/Santiago';
@@ -58,19 +79,19 @@ const dateTime = (value: unknown) => {
   return parsed.toLocaleString('es-CL', { dateStyle: 'short', timeStyle: 'short', timeZone: SANTIAGO_TIME_ZONE });
 };
 
-const shortDate = (value: unknown) => {
-  if (!value) return '—';
-  const text = String(value).slice(0, 10);
-  const parsed = new Date(`${text}T12:00:00`);
-  if (Number.isNaN(parsed.getTime())) return '—';
-  return parsed.toLocaleDateString('es-CL', { day: '2-digit', month: '2-digit', timeZone: SANTIAGO_TIME_ZONE });
+const shortDate = (value: unknown, withYear = false) => {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return '—';
+  const parsed = new Date(`${value}T00:00:00Z`);
+  if (!Number.isFinite(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== value) return '—';
+  const [year, month, day] = value.split('-');
+  return withYear ? `${day}/${month}/${year}` : `${day}/${month}`;
 };
 
 const ageLabel = (hours: unknown) => {
-  const value = Number(hours);
-  if (!Number.isFinite(value)) return 'sin fecha';
+  const value = finiteNumber(hours);
+  if (value === null || value < 0) return 'sin fecha';
   if (value < 1) return 'ahora';
-  if (value < 24) return `hace ${value} h`;
+  if (value < 24) return `hace ${number(value)} h`;
   return `hace ${Math.floor(value / 24)} d`;
 };
 
@@ -99,6 +120,7 @@ const statusLabel = (value: unknown) => {
 };
 
 const sourceLabel = (source: unknown) => {
+  if (!source) return 'Sin fuente';
   if (source === 'email') return 'Correo';
   if (source === 'whatsapp') return 'WhatsApp';
   if (source === 'canonical_status') return 'Estado confirmado';
@@ -115,9 +137,10 @@ const signalText = (row: any) => {
 };
 
 export default function MaintenanceControlTowerPage() {
-  const { data, error, isLoading } = useSWR('/api/maintenance/control-tower', fetcher, {
+  const { data, error, isLoading, mutate } = useSWR('/api/maintenance/control-tower', fetcher, {
     refreshInterval: 60_000,
     revalidateOnFocus: true,
+    shouldRetryOnError: (failure) => ![401, 403].includes(failure.status),
   });
   const [slideIndex, setSlideIndex] = useState(0);
   const [reduceMotion, setReduceMotion] = useState(false);
@@ -184,6 +207,8 @@ export default function MaintenanceControlTowerPage() {
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || (event.target instanceof Element
+        && event.target.closest('button, a, input, textarea, select, [tabindex], [contenteditable]'))) return;
       if (event.key === 'ArrowLeft') {
         event.preventDefault();
         goToSlide(-1);
@@ -208,48 +233,49 @@ export default function MaintenanceControlTowerPage() {
     return createPortal(<StatePanel tone="loading" title="Cargando Torre de Control" className="fixed inset-0 z-[9999] min-h-screen bg-background" />, document.body);
   }
 
-  if (error) {
-    return createPortal(<StatePanel tone="error" title="No se pudo cargar la Torre de Control" description={error.message} className="fixed inset-0 z-[9999] min-h-screen bg-background" />, document.body);
+  const denied = error?.status === 401 || error?.status === 403;
+  if (error && (!data || denied)) {
+    return createPortal(
+      <StatePanel tone="error" title={denied ? 'Acceso a la Torre de Control' : 'No se pudo cargar la Torre de Control'}
+        description={error.status === 401 ? 'Tu sesión expiró.' : denied ? 'Se requiere acceso a Mantenimiento Operacional.' : 'No se pudo obtener una actualización del servidor.'}
+        actions={error.status === 401
+          ? <a className="rounded-md border border-border px-4 py-2" href="/auth/login?redirect=%2Fmonitor%2Fmantenimiento">Iniciar sesión</a>
+          : <button type="button" className="rounded-md border border-border px-4 py-2" onClick={() => void mutate().catch(() => undefined)}>Reintentar</button>}
+        className="fixed inset-0 z-[9999] min-h-screen bg-background" />, document.body);
   }
 
   const slide = slides[slideIndex];
   const SlideIcon = slide.icon;
+  const refreshDelayed = now.getTime() - Date.parse(data?.generatedAt) > 120_000;
 
   return createPortal(
     <div className="motil-control-tower fixed inset-0 z-[9999] flex h-[100dvh] min-h-0 w-screen flex-col gap-2 overflow-hidden bg-[var(--tower-canvas)] p-3 text-[var(--tower-ink)] 2xl:p-4">
       <style>{`
-        @media (max-height: 950px) {
-          .motil-control-tower .tower-detail-row:nth-child(n+6) { display: none; }
-          .motil-control-tower .tower-extra-row:nth-child(n+6) { display: none; }
-        }
         @media (max-height: 820px) {
-          .motil-control-tower .tower-detail-row:nth-child(n+5) { display: none; }
-          .motil-control-tower .tower-extra-row:nth-child(n+5) { display: none; }
           .motil-control-tower .tower-screen-heading { font-size: 1.75rem; line-height: 2rem; }
         }
         @media (max-height: 700px) {
-          .motil-control-tower .tower-detail-row:nth-child(n+4) { display: none; }
-          .motil-control-tower .tower-extra-row:nth-child(n+4) { display: none; }
+          .motil-control-tower .tower-review-row > div { padding-top: 0.25rem; padding-bottom: 0.25rem; font-size: 0.875rem; }
           .motil-control-tower .tower-screen-heading { font-size: 1.5rem; line-height: 1.75rem; }
           .motil-control-tower .tower-topline { display: none; }
         }
       `}</style>
-      <header className="grid shrink-0 gap-3 border-b border-[var(--tower-border)] pb-2 lg:grid-cols-[1fr_auto] lg:items-end">
+      <header className="grid shrink-0 gap-2 border-b border-[var(--tower-border)] pb-2 sm:gap-3 lg:grid-cols-[1fr_auto] lg:items-end">
         <div>
-          <div className="flex flex-wrap items-center gap-3 text-sm font-semibold uppercase tracking-[0.10em] text-[var(--tower-ink-muted)]">
+          <div className="hidden flex-wrap items-center gap-3 text-sm font-semibold uppercase tracking-[0.10em] text-[var(--tower-ink-muted)] sm:flex">
             <Monitor className="h-4 w-4" />
             Compañía Minera La Patagua · Mantenimiento
             <span className="rounded-full bg-[var(--tower-copper-soft)] px-3 py-1 text-sm font-semibold normal-case tracking-normal text-[var(--tower-copper)]">Solo lectura</span>
           </div>
-          <div className="mt-1 flex items-center gap-3">
-            <SlideIcon className="h-7 w-7 text-[var(--tower-copper)]" />
-            <h1 className="tower-screen-heading font-heading text-4xl font-semibold tracking-[-0.025em] 2xl:text-5xl">{slide.label}</h1>
-            <span className="rounded-full border border-[var(--tower-border)] bg-[var(--tower-surface)] px-3 py-1 text-sm font-medium text-[var(--tower-ink-muted)]">Vista {slideIndex + 1} de {slides.length}</span>
+          <div className="mt-1 flex items-center gap-2 sm:gap-3">
+            <SlideIcon className="h-5 w-5 shrink-0 text-[var(--tower-copper)] sm:h-7 sm:w-7" />
+            <h1 className="tower-screen-heading font-heading text-2xl font-semibold tracking-[-0.025em] sm:text-4xl 2xl:text-5xl">{slide.label}</h1>
+            <span className="shrink-0 whitespace-nowrap rounded-full border border-[var(--tower-border)] bg-[var(--tower-surface)] px-2 py-1 text-xs font-medium text-[var(--tower-ink-muted)] sm:px-3 sm:text-sm">Vista {slideIndex + 1} de {slides.length}</span>
           </div>
-          <p className="tower-topline mt-2 text-lg font-medium text-[var(--tower-ink-muted)] 2xl:text-xl">{slide.question}</p>
+          <p className="tower-topline mt-2 hidden text-lg font-medium text-[var(--tower-ink-muted)] sm:block 2xl:text-xl">{slide.question}</p>
         </div>
-        <div className="relative grid min-w-0 grid-cols-[1fr_auto] gap-x-4 gap-y-1 pl-28 text-sm text-[var(--tower-ink-muted)] lg:min-w-[480px]">
-          <img src="/brand/motil-wordmark.png" alt="MOTIL" width={2094} height={610} className="absolute left-0 top-1 h-8 w-[100px] object-contain object-left" />
+        <div className="relative grid min-w-0 grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1 text-xs text-[var(--tower-ink-muted)] sm:pl-28 sm:text-sm lg:min-w-[480px]">
+          <img src="/brand/motil-wordmark.png" alt="MOTIL" width={2094} height={610} className="absolute left-0 top-1 hidden h-8 w-[100px] object-contain object-left sm:block" />
           <span>Hora Santiago</span><strong className="text-xl font-semibold tabular-nums text-[var(--tower-ink)]">{now.toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false, timeZone: SANTIAGO_TIME_ZONE })}</strong>
           <span>Correo mantención</span><span>{dateTime(data?.freshness?.latestEmailAt)}</span>
           <span>WhatsApp vinculado</span><span>{dateTime(data?.freshness?.latestPublishedWhatsAppAt)}</span>
@@ -257,9 +283,15 @@ export default function MaintenanceControlTowerPage() {
         </div>
       </header>
 
-      <section className="grid shrink-0 gap-px overflow-hidden rounded-lg border border-[var(--tower-border)] bg-[var(--tower-border)] md:grid-cols-5">
+      {(error || refreshDelayed) && (
+        <div role="status" className="flex shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-md border border-[var(--tower-copper)] px-3 py-1 text-sm text-[var(--tower-copper)]">
+          <span>{error ? 'Actualización interrumpida' : 'Actualización atrasada'}. Última lectura {dateTime(data?.generatedAt)}.</span>
+          <button type="button" onClick={() => void mutate().catch(() => undefined)} className="font-semibold underline">Actualizar datos</button>
+        </div>
+      )}
+      <section className="grid shrink-0 grid-cols-3 gap-px overflow-hidden rounded-lg border border-[var(--tower-border)] bg-[var(--tower-border)] md:grid-cols-5">
         <TopMetric tone="copper" icon={AlertTriangle} label="Atención" value={data?.summary?.attentionAssets} />
-        <TopMetric tone="ink" icon={ShieldAlert} label="Detenidos reportados" value={data?.summary?.stoppedAssets} />
+        <TopMetric tone="ink" icon={ShieldAlert} label={data?.dailyRecovery?.state==='available'?'Fuera de servicio · reportados hoy':'Detenciones con señal vigente'} value={data?.dailyRecovery?.state==='available'?data.dailyRecovery.reported:data?.summary?.stoppedAssets} />
         <TopMetric tone="green" icon={Wrench} label="Órdenes abiertas" value={data?.summary?.openWorkOrders} />
         <TopMetric tone="copper" icon={TimerReset} label="Preventivas vencidas" value={data?.summary?.preventiveOverdue} />
         <TopMetric
@@ -272,8 +304,10 @@ export default function MaintenanceControlTowerPage() {
 
       <main
         key={slide.key}
+        tabIndex={0}
+        aria-label={slide.label}
         className={cn(
-          'min-h-0 flex-1 overflow-hidden rounded-lg border border-[var(--tower-border)] bg-[var(--tower-surface)]',
+          'min-h-0 flex-1 overflow-y-auto overflow-x-hidden rounded-lg border border-[var(--tower-border)] bg-[var(--tower-surface)]',
           !reduceMotion && 'animate-in fade-in duration-300',
         )}
       >
@@ -287,7 +321,7 @@ export default function MaintenanceControlTowerPage() {
 
       <footer className="z-10 shrink-0 border-t border-[var(--tower-border)] bg-[var(--tower-canvas)] pt-2 pb-1">
         <div className="grid items-center gap-3 text-sm text-[var(--tower-ink-muted)] lg:grid-cols-[1fr_auto_1fr]">
-          <div className="flex items-center gap-2">
+          <div className="hidden items-center gap-2 sm:flex">
             <Clock3 className="h-4 w-4" />
             {isPlaying ? <>Próxima vista en {secondsToNext} s</> : <>Rotación en pausa</>} · datos cada {data?.refreshSeconds || 60} s
           </div>
@@ -305,7 +339,7 @@ export default function MaintenanceControlTowerPage() {
               <Maximize2 className="h-5 w-5" />
             </button>
           </div>
-          <div className="flex items-center justify-end gap-4 text-right">
+          <div className="hidden items-center justify-end gap-4 text-right sm:flex">
             <div className="flex items-center gap-1.5" aria-label="Progreso de vistas">
               {slides.map((item, index) => (
                 <span key={item.key} className={cn('h-1.5 rounded-full transition-[width] duration-300', index === slideIndex ? 'w-8 bg-[var(--tower-copper)]' : 'w-3 bg-[var(--tower-border)]')} />
@@ -372,46 +406,85 @@ function AnalysisSlide({ data }: { data: any }) {
 }
 
 function StoppedSlide({ data }: { data: any }) {
-  const rows = Array.isArray(data?.stoppedRows) ? data.stoppedRows : [];
-
+  const daily:DailyRecoveryFocus|null|undefined=data?.dailyRecovery;
+  const commitments:RecoveryCommitmentPayload|undefined=data?.recoveryCommitments;
+  const committed=commitments?.state==='available'?commitments.items.filter(item=>item.status!=='done'):[];
+  const committedById=new Map(committed.map(item=>[item.recovery_asset_id,item]));
+  const commitmentLabel=(assetId:string)=>{
+    const item=committedById.get(assetId);
+    return item?' · '+(item.dueState==='overdue'?'Vencido ':'Compromiso ')+shortDate(item.due_date)+' · '+item.assigneeName+(item.dependency?' · '+item.dependency.label:''):'';
+  };
+  const hasDaily=daily?.state==='available';
+  const dailyEntries=hasDaily?daily.entries:[];
+  const dailyIds=new Set(dailyEntries.map(item=>item.assetId));
+  const history=daily?.history;
+  const outcomes=history?.state==='available'?history.entries.filter(item=>item.state!=='still_reported'):[];
+  const validated=outcomes.filter(item=>item.state==='available_validated');
+  const reportedReturns=outcomes.filter(item=>item.state==='available_review');
+  const uncertain=outcomes.filter(item=>item.state==='no_update'||item.state==='conflict_or_unknown');
+  const legacy=Array.isArray(data?.stoppedRows)?data.stoppedRows:[];
+  const canonicalById=new Map<string,string|null>((Array.isArray(data?.rows)?data.rows:[]).map((row:any)=>[String(row.canonicalAssetId),row.canonicalStatus||null]));
+  const otherRows=legacy.filter((row:any)=>!dailyIds.has(String(row.canonicalAssetId)));
+  const rows=[
+    ...dailyEntries.map(item=>[
+      item.name,item.mine||'Faena por conciliar',canonicalById.get(item.assetId)||'Sin confirmación registrada',
+      'Fuera de servicio informado · '+shortDate(daily?.date,true)+(item.observedSince?' · desde '+shortDate(item.observedSince):''),
+      item.orderCount===null?'Por comprobar':item.orderNumbers.join(', ')||(item.orderCount?'OT candidata':'Sin OT identificada'),
+      item.label+' · '+item.owner+' · '+item.nextAction+
+        ((item.activityReviewOrders??0)>0?' · '+item.activityReviewOrders+' OT sin nuevo registro ≥48 h':'')+
+        ((item.reservationOrders??0)>0?' · '+item.reservationOrders+' OT con reserva por entregar':'')+
+        ((item.overduePurchases??0)>0?' · '+item.overduePurchases+' compras atrasadas':'')+commitmentLabel(item.assetId),
+    ]),
+    ...otherRows.map((row:any)=>[
+      row.assetName,row.site,row.canonicalStatus || 'Sin confirmación registrada',
+      (row.currentReportedStatus||signalText(row))+' · '+ageLabel(row.latestSignalAgeHours),
+      row.openWorkOrderNumbers?.join(', ')||'Sin OT identificada',
+      row.partsPending?'Repuesto pendiente informado · revisar con Mantenimiento':'Comprobar condición y avance · Mantenimiento',
+    ]),
+  ];
+  const review: ReviewSummary | undefined = data?.availabilityReview;
+  const reportedStops = review?.totals && review.mines.reduce((count, mine) => count + (mine.reportedUnavailable ?? 0), 0);
   return (
     <div className="flex h-full min-h-0 flex-col gap-3 p-3">
       <div className="grid gap-px overflow-hidden rounded-md border bg-border md:grid-cols-4">
-        <SmallMetric label="Detenidos reportados" value={data?.summary?.stoppedAssets} />
-        <SmallMetric label="Críticos con OT" value={data?.summary?.criticalOpenWorkOrders} />
-        <SmallMetric label="OT abiertas" value={data?.summary?.openWorkOrders} />
-        <SmallMetric label="Repuestos pendientes" value={data?.summary?.partsPendingAssets} />
+        {hasDaily?<><SmallMetric label="Reportados fuera de servicio hoy" value={daily.reported}/>
+          <SmallMetric label="Sin OT activa identificada" value={daily.withoutOrder}/>
+          <SmallMetric label="OT candidatas por validar" value={daily.linkReview}/>
+          <SmallMetric label="Detalle por comprobar" value={daily.unresolved}/></>:<>
+          <SmallMetric label="Detenciones con señal vigente" value={data?.summary?.stoppedAssets}/>
+          <SmallMetric label="Críticos con OT" value={data?.summary?.criticalOpenWorkOrders}/>
+          <SmallMetric label="OT abiertas" value={data?.summary?.openWorkOrders}/>
+          <SmallMetric label="Repuestos pendientes" value={data?.summary?.partsPendingAssets}/>
+        </>}
       </div>
-      <Panel title="Detalle de equipos detenidos" subtitle="Sólo condiciones actuales respaldadas por evidencia">
-        {rows.length === 0 ? (
-          data?.summary?.stoppedAssets === 0 ? (
-            <div className="flex min-h-48 flex-col items-center justify-center gap-3 rounded-lg border border-emerald-500/25 bg-emerald-500/[0.06] px-6 py-8 text-center" role="status">
-              <span className="inline-flex h-12 w-12 items-center justify-center rounded-full border border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-300" aria-hidden="true">
-                <CheckCircle2 className="h-7 w-7" strokeWidth={1.7} />
-              </span>
-              <p className="text-4xl font-semibold tracking-tight tabular-nums text-[var(--tower-ink)]">0</p>
-              <p className="text-xl font-semibold text-[var(--tower-ink)]">Sin detenciones vigentes reportadas</p>
-            </div>
-          ) : (
-            <div className="flex min-h-40 flex-col items-center justify-center rounded-md border border-[var(--tower-border)] bg-[var(--tower-surface-muted)] p-6 text-center" role="status">
-              <p className="text-xl font-semibold text-[var(--tower-ink)]">Sin datos suficientes</p>
-              <p className="mt-2 max-w-xl text-sm text-[var(--tower-ink-muted)]">No hay evidencia suficiente para confirmar el estado de detenciones.</p>
-            </div>
-          )
-        ) : (
-          <DataTable
-            headers={['Equipo', 'Faena', 'Estado confirmado', 'Última señal', 'Antigüedad', 'OT / bloqueo']}
+      {hasDaily?<p className="px-2 text-sm text-[var(--tower-ink-muted)]">Corte {shortDate(daily.date,true)} · focos de revisión del detalle consultado, no causas confirmadas de detención. {(daily.unresolved??0)>0?number(daily.unresolved,0)+' equipos sin detalle completo. ':''}{otherRows.length>0?'Incluye otras señales vigentes.':''}</p>:null}
+      {!hasDaily&&reportedStops != null && !!review?.cutoff && (
+        <p className="rounded-md border border-[var(--tower-border)] bg-[var(--tower-surface-muted)] px-4 py-2 text-sm text-[var(--tower-ink)]">
+          Equipos informados como detenidos en el corte del {shortDate(review.cutoff, true)}: {number(reportedStops, 0)}.
+        </p>
+      )}
+      {history?.state==='available'?<div className="space-y-1 px-2 text-sm text-[var(--tower-ink-muted)]">
+        <p>Seguimiento 7 días: {number(validated.length,0)} disponibles en reporte validado · {number(reportedReturns.length,0)} disponibles informados por validar · {number(uncertain.length,0)} sin actualización o por conciliar.{(history.hiddenCount??0)>0?' '+number(history.hiddenCount,0)+' sin detalle.':''}</p>
+        {outcomes.length>0?<p className="break-words">{outcomes.slice(0,4).map(item=>item.name+' · '+(item.state==='available_validated'?'Reporte validado':item.state==='available_review'?'Por validar':item.state==='no_update'?'Sin reporte de hoy':'Por conciliar')).join(' | ')}{outcomes.length>4?' · '+(outcomes.length-4)+' más':''}</p>:null}
+      </div>:null}
+      {history?.state==='unavailable'?<p className="px-2 text-sm text-[var(--tower-ink-muted)]">Seguimiento histórico no comprobado.</p>:null}
+      {commitments?.state==='available'?<div className="space-y-1 px-2 text-sm text-[var(--tower-ink-muted)]">
+        {(commitments.unverifiedCount??0)>0?<p>{number(commitments.unverifiedCount,0)} compromisos requieren validar la OT; no incluidos en los indicadores.</p>:null}
+        <p className="font-medium">Compromisos: {number(commitments.metrics.open,0)} abiertos · {number(commitments.metrics.overdue,0)} vencidos · {number(commitments.metrics.confirmed,0)} retornos confirmados.</p>
+        <p>Fecha original: {commitments.metrics.original?.due?commitments.metrics.original.onTime+'/'+commitments.metrics.original.due:'Sin base'} a tiempo · fecha vigente: {commitments.metrics.current?.due?commitments.metrics.current.onTime+'/'+commitments.metrics.current.due:'Sin base'} · {number(commitments.metrics.reprogrammed,0)} reprogramados.</p>
+        {committed.filter(item=>!dailyIds.has(item.recovery_asset_id)).length>0?<p className="break-words">Otros compromisos activos: {committed.filter(item=>!dailyIds.has(item.recovery_asset_id)).slice(0,4).map(item=>item.assetName+' · '+shortDate(item.due_date)+' · '+item.assigneeName).join(' | ')}</p>:null}
+      </div>:null}
+      {commitments?.state==='unavailable'?<p className="px-2 text-sm text-[var(--tower-ink-muted)]">Compromisos no comprobados.</p>:null}
+      <Panel title="Recuperación de equipos" subtitle="Estado confirmado, última señal y próxima revisión por área">
+        {rows.length === 0?<div className="flex min-h-40 flex-col items-center justify-center rounded-md border border-[var(--tower-border)] bg-[var(--tower-surface-muted)] p-6 text-center" role="status">
+          {hasDaily&&daily.reported===0&&data?.summary?.stoppedAssets === 0?<><CheckCircle2 className="h-9 w-9 text-emerald-600 dark:text-emerald-300" aria-hidden="true"/><p className="text-xl font-semibold text-[var(--tower-ink)]">Sin detenciones vigentes reportadas en las fuentes consultadas</p></>:<><p className="text-xl font-semibold text-[var(--tower-ink)]">Sin datos suficientes</p><p className="mt-2 text-sm text-[var(--tower-ink-muted)]">No hay evidencia suficiente para confirmar el estado de detenciones.</p></>}
+          <p className="mt-2 max-w-xl text-sm text-[var(--tower-ink-muted)]">La ausencia de registros no confirma que toda la flota esté operativa.</p>
+        </div>:<DataTable
+            headers={['Equipo','Faena','Estado confirmado','Última señal','OT','Siguiente acción / área']}
             columnTemplate="1.8fr .75fr 1.15fr 1.45fr .65fr 1.2fr"
-            rows={rows.slice(0, 8).map((row: any) => [
-              row.assetName,
-              row.site,
-              row.canonicalStatus || 'Sin confirmación registrada',
-              row.currentReportedStatus || signalText(row),
-              ageLabel(row.latestSignalAgeHours),
-              `${row.openWorkOrderNumbers?.join(', ') || 'Sin OT'}${row.partsPending ? ' · Repuesto pendiente' : ''}`,
-            ])}
-          />
-        )}
+            rows={rows.slice(0, 8)}
+          />}
+        {rows.length>8?<p className="px-3 py-2 text-sm text-[var(--tower-ink-muted)]">Mostrando 8 de {rows.length} equipos con detalle.</p>:null}
       </Panel>
     </div>
   );
@@ -526,7 +599,7 @@ function ScheduleSlide({ data }: { data: any }) {
         </Panel>
         <Panel
           title="Órdenes en ejecución"
-          subtitle={`OT canónicas · Mañana por confirmar: ${data?.summary?.dueTomorrowNotReadyWorkOrders || 0} · stock informado ${dateTime(data?.inventory?.latestAt)} · reservas de Bodega por separado`}
+          subtitle={`OT canónicas · Mañana por confirmar: ${data?.summary?.dueTomorrowNotReadyWorkOrders || 0} · stock informado de insumos de OT ${dateTime(data?.inventory?.latestAt)} · reservas de Bodega por separado`}
         >
           {open.length ? (
             <DataTable
@@ -547,9 +620,9 @@ function ScheduleSlide({ data }: { data: any }) {
       </div>
       <div className="grid gap-2 md:grid-cols-4">
         <BasisRow label="Fuentes semanales vigentes" value={data?.weeklyPlanning?.sourceCount || 0} />
-        <BasisRow label="Productos de Bodega vinculados" value={data?.inventory?.matchedCanonicalSkus || 0} />
-        <BasisRow label="Productos con stock disponible" value={data?.inventory?.positiveStockSkus || 0} />
-        <BasisRow label="Productos por revisar" value={data?.inventory?.conflictedSkus || 0} />
+        <BasisRow label="Insumos de OT vinculados a Bodega" value={data?.inventory?.matchedCanonicalSkus || 0} />
+        <BasisRow label="Insumos de OT con stock disponible" value={data?.inventory?.positiveStockSkus || 0} />
+        <BasisRow label="Insumos de OT por revisar" value={data?.inventory?.conflictedSkus || 0} />
       </div>
     </div>
   );
@@ -557,6 +630,7 @@ function ScheduleSlide({ data }: { data: any }) {
 
 function FleetSlide({ data }: { data: any }) {
   const rows = Array.isArray(data?.rows) ? data.rows : [];
+  const management = data?.management || {};
   const sites = useMemo(() => {
     const map = new Map<string, { total: number; stopped: number; operational: number; unknown: number; attention: number }>();
     for (const row of rows) {
@@ -572,35 +646,129 @@ function FleetSlide({ data }: { data: any }) {
     return [...map.entries()].map(([label, item]) => ({ label, ...item })).sort((a, b) => b.total - a.total);
   }, [rows]);
 
+  const review: ReviewSummary | undefined = data?.availabilityReview;
+
+  const reportedAvailability = management.availabilityMethod === 'reported_snapshot_v1'
+    ? percentage(management.availabilityPct)
+    : null;
+  const reportedCoverage = management.availabilityMethod === 'reported_snapshot_v1'
+    ? percentage(management.availabilityCoveragePct)
+    : null;
+
   return (
-    <div className="grid h-full min-h-0 gap-3 p-3 xl:grid-cols-[1.15fr_.85fr] xl:[&>section]:min-h-0">
-      <Panel title="Disponibilidad de equipos por mina" subtitle="Estado reportado con evidencia · no equivale a disponibilidad horaria">
+    <div className="grid min-h-full items-start gap-3 p-3 xl:grid-cols-[minmax(0,1.15fr)_minmax(0,.85fr)]">
+      <Panel title="Control general de flota" subtitle="Reportes por faena y estado actual de los equipos"
+        action={<Link className="shrink-0 text-sm font-semibold text-[var(--tower-copper)] underline underline-offset-4"
+          href={review?.cutoff
+            ? `/dashboard/mantenimiento/disponibilidad/revision?corte=${encodeURIComponent(review.cutoff)}`
+            : '/dashboard/mantenimiento/disponibilidad/revision'}>Revisar excepciones</Link>}>
+        <AvailabilityReviewPanel review={review} certified={reportedAvailability !== null} />
+        {review?.publicationAllowed && reportedAvailability !== null ? (
+          <div className="mb-3 grid gap-3 rounded-lg border border-[var(--tower-copper)]/30 bg-[var(--tower-copper-soft)] p-4 md:grid-cols-[1.4fr_.8fr_.8fr_.8fr]">
+            <div>
+              <p className="text-sm font-semibold uppercase tracking-[0.08em] text-[var(--tower-ink-muted)]">Don Jaime · disponibilidad reportada</p>
+              <p className="mt-1 text-4xl font-semibold tabular-nums text-[var(--tower-copper)]">{number(reportedAvailability, 1)}%</p>
+              <p className="mt-1 text-sm text-[var(--tower-ink-muted)]">Snapshot diario · no equivale a disponibilidad horaria</p>
+            </div>
+            <div>
+              <p className="text-sm text-[var(--tower-ink-muted)]">Cobertura</p>
+              <p className="mt-1 text-2xl font-semibold tabular-nums">{reportedCoverage === null ? '—' : `${number(reportedCoverage, 1)}%`}</p>
+            </div>
+            <div>
+              <p className="text-sm text-[var(--tower-ink-muted)]">Indisponibles</p>
+              <p className="mt-1 text-2xl font-semibold tabular-nums">{number(management.availabilityCurrentUnavailable, 0)}</p>
+            </div>
+            <div>
+              <p className="text-sm text-[var(--tower-ink-muted)]">Último corte</p>
+              <p className="mt-1 text-2xl font-semibold tabular-nums">{shortDate(management.availabilityLatestDate)}</p>
+            </div>
+          </div>
+        ) : null}
+
         {sites.length === 0 ? <EmptyState title="Sin equipos clasificados por mina" text="No hay registros con fuente suficiente." /> : null}
-        <div className="space-y-2">
-          {sites.slice(0, 8).map((site) => {
-            const classified = site.operational + site.stopped;
-            const pct = classified > 0 ? Math.round(site.operational / classified * 100) : null;
-            return <div key={site.label} className="tower-detail-row rounded-md border border-border/60 p-2">
-              <div className="flex items-start justify-between gap-4">
-                <div className="min-w-0"><div className="text-base font-semibold">{site.label}</div><div className="mt-1 text-sm text-[var(--tower-ink-muted)]">{site.total} equipos registrados · {site.attention} requieren atención</div></div>
-                <div className="shrink-0 text-right"><div className="text-2xl font-semibold tabular-nums">{pct === null ? 'Sin dato' : `${pct}%`}</div><div className="text-sm text-[var(--tower-ink-muted)]">Sobre {classified} con estado conocido</div></div>
+        <div className="mt-3">
+          <p className="mb-2 text-sm font-semibold text-[var(--tower-ink-muted)]">Estado actual de flota · Sin % derivado de este snapshot</p>
+          <div className="space-y-1.5">
+            {sites.slice(0, 8).map(site => (
+              <div key={site.label} className="tower-detail-row rounded-md border border-border/60 px-3 py-1.5">
+                <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+                  <span className="text-base font-semibold">{site.label}</span>
+                  <span className="text-sm text-[var(--tower-ink-muted)]">{site.total} equipos registrados</span>
+                </div>
+                <div className="mt-1 flex h-2 overflow-hidden rounded bg-muted">
+                  <div className="bg-[var(--tower-green)]" style={{ width: String(site.total ? site.operational / site.total * 100 : 0) + '%' }} />
+                  <div className="bg-destructive/80" style={{ width: String(site.total ? site.stopped / site.total * 100 : 0) + '%' }} />
+                </div>
+                <div className="mt-1 flex flex-wrap gap-x-3 text-sm text-[var(--tower-ink-muted)]">
+                  <span>{site.operational} operativos reportados</span><span>{site.stopped} detenidos</span><span>{site.unknown} sin estado confirmado</span>
+                </div>
               </div>
-              <div className="mt-2 flex h-3 overflow-hidden rounded bg-muted">
-                <div className="bg-[var(--tower-green)]" style={{ width: `${site.total ? site.operational / site.total * 100 : 0}%` }} />
-                <div className="bg-destructive/80" style={{ width: `${site.total ? site.stopped / site.total * 100 : 0}%` }} />
-              </div>
-              <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm text-[var(--tower-ink-muted)]"><span>{site.operational} operativos reportados</span><span>{site.stopped} detenidos</span><span>{site.unknown} sin estado confirmado</span></div>
-            </div>;
-          })}
+            ))}
+          </div>
         </div>
       </Panel>
-      <Panel title="Equipos que requieren atención" subtitle="Prioridad, OT, repuestos y señal reciente">
-        <DataTable headers={['Equipo', 'Faena', 'Prioridad', 'OT', 'Repuestos', 'Fuente']} columnTemplate="1.55fr .9fr .9fr .55fr 1fr .85fr"
-          rows={(data?.attentionRows || []).slice(0, 8).map((row: any) => [
-            row.assetName, row.site, row.reportedStopped ? 'Detenido' : priorityLabel(row.planningPriority || 'Atención'),
-            row.openWorkOrders || '—', row.partsPending ? 'Pendiente' : '—', sourceLabel(row.latestSignalSource),
-          ])} />
-      </Panel>
+      <div className="grid min-w-0 gap-3">
+        {!!review?.exceptions.length && (
+          <Panel title={`Excepciones de reportes · ${number(review.exceptionCount, 0)}`}>
+            <DataTable essential headers={['Faena', 'Equipo o fuente', 'Por revisar']} columnTemplate=".85fr 1.6fr 1fr"
+              rows={review.exceptions.map(item => [item.mine, item.assetName, AVAILABILITY_EXCEPTION_LABELS[item.reason]])} />
+          </Panel>
+        )}
+        <Panel title="Equipos que requieren atención" subtitle="Prioridad, OT, repuestos y señal reciente">
+          <DataTable headers={['Equipo', 'Faena', 'Prioridad', 'OT', 'Repuestos', 'Fuente']} columnTemplate="1.55fr .9fr .9fr .55fr 1fr .85fr"
+            rows={(data?.attentionRows || []).slice(0, 5).map((row: any) => [
+              row.assetName, row.site, row.reportedStopped ? 'Detenido' : priorityLabel(row.planningPriority || 'Atención'),
+              number(row.openWorkOrders, 0), row.partsPending ? 'Pendiente' : '—', sourceLabel(row.latestSignalSource),
+            ])} />
+        </Panel>
+      </div>
+    </div>
+  );
+}
+
+function AvailabilityReviewPanel({ review, certified }: { review?: ReviewSummary; certified: boolean }) {
+  if (!review || review.status === 'unavailable') return (
+    <div className="mb-3 rounded-lg border border-dashed p-3 text-base text-[var(--tower-ink-muted)]">
+      Revisión de disponibilidad no disponible · No se publica un porcentaje sin comprobar las fuentes.
+    </div>
+  );
+  if (review.status === 'no_data') return (
+    <div className="mb-3 rounded-lg border border-dashed p-3 text-base text-[var(--tower-ink-muted)]">
+      Sin reportes diarios recientes · Disponibilidad N/D.
+    </div>
+  );
+  const totals = review.totals;
+  return (
+    <div className="mb-3">
+      <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
+        <div>
+          <p className="text-base font-semibold">Revisión de disponibilidad por faena</p>
+          <p className="text-sm text-[var(--tower-ink-muted)]">Corte {shortDate(review.cutoff, true)}{review.status === 'stale' ? ' · Pendiente el corte de hoy' : ''}</p>
+        </div>
+        {(!review.publicationAllowed || !certified) && <p className="text-lg font-semibold text-[var(--tower-copper)]">Disponibilidad N/D · {review.publicationAllowed ? "Sin base publicada" : "En revisión"}</p>}
+      </div>
+      <DataTable essential headers={['Faena y estado informado', 'Identificados', 'Sin identidad', 'Por ubicar', 'Sin reporte']} columnTemplate="2fr 1fr .8fr .8fr .8fr"
+        rows={review.mines.map(mine => [
+          <div key={mine.mine}>
+            <p className="font-semibold">{mine.mine}</p>
+            <p className="text-sm text-[var(--tower-ink-muted)]">
+              {mine.state === 'source_conflict' && 'Versiones en conflicto'}
+              {mine.state === 'no_source' && (mine.latestReportDate
+                ? `Último reporte ${shortDate(mine.latestReportDate, true)}`
+                : 'Sin fuente del corte')}
+              {mine.state === 'empty' && 'Sin filas reportadas'}
+              {(mine.state === 'approved' || mine.state === 'review_required')
+                && `${number(mine.reportedAvailable, 0)} op. · ${number(mine.reportedUnavailable, 0)} det. · ${number(mine.standby, 0)} en espera`}
+              {!!mine.unknown && ` · ${number(mine.unknown, 0)} sin estado`}
+            </p>
+          </div>,
+          mine.reported ? `${number(mine.matched, 0)}/${number(mine.reported, 0)}` : '—',
+          number(mine.identityPending, 0), number(mine.locationPending, 0), number(mine.missingBase, 0),
+        ])} />
+      {totals?.reported != null && totals.reported > 0 && totals.matched != null ? (
+        <p className="mt-2 text-base font-semibold tabular-nums">{number(totals.matched, 0)} de {number(totals.reported, 0)} equipos identificados ({number(totals.matched / totals.reported * 100, 1)}%) · {number(totals.reviewPending, 0)} filas en revisión{totals.rejected ? ` · ${number(totals.rejected, 0)} rechazadas` : ''}</p>
+      ) : <p className="mt-2 text-sm text-[var(--tower-ink-muted)]">{totals ? 'El corte no contiene equipos informados.' : 'Cobertura total pendiente de contar con una fuente por faena para el mismo corte.'}</p>}
+      <p className="mt-1 text-sm text-[var(--tower-ink-muted)]">«Sin reporte» indica equipos esperados en la base que no aparecen en el reporte de la faena.</p>
     </div>
   );
 }
@@ -619,8 +787,8 @@ function ManagementSlide({ data }: { data: any }) {
     <div className="grid h-full min-h-0 gap-3 p-3 xl:grid-cols-[1fr_1fr]">
       <Panel title="Indicadores de gestión" subtitle="Sólo cifras calculadas desde órdenes registradas">
         <div className="grid gap-3 md:grid-cols-4">
-          <ManagementMetric label="Órdenes abiertas" value={open || '—'} detail={open ? `${data?.summary?.overdueOpenWorkOrders || 0} vencidas` : 'Sin órdenes abiertas'} />
-          <ManagementMetric label="Órdenes cerradas" value={completed || '—'} detail={total ? `${total} registradas en total` : 'Sin información suficiente'} />
+          <ManagementMetric label="Órdenes abiertas" value={number(data?.summary?.openWorkOrders, 0)} detail={open ? `${data?.summary?.overdueOpenWorkOrders || 0} vencidas` : 'Sin órdenes abiertas'} />
+          <ManagementMetric label="Órdenes cerradas" value={number(data?.summary?.completedWorkOrders, 0)} detail={total ? `${total} registradas en total` : 'Sin órdenes en este resumen'} />
           <ManagementMetric label="En ejecución" value={data?.summary?.inProgressOpenWorkOrders ?? '—'} detail="Abiertas iniciadas o pausadas" />
           <ManagementMetric label="Sin responsable" value={data?.summary?.unassignedOpenWorkOrders ?? '—'} detail="Órdenes abiertas" />
         </div>
@@ -755,14 +923,17 @@ function SourceMark({ source }: { source: unknown }) {
   return <span className={cn('h-2.5 w-2.5 rounded-full', isGreen ? 'bg-[var(--tower-green)]' : 'bg-[var(--tower-copper)]')} aria-hidden="true" />;
 }
 
-function Panel({ title, subtitle, children }: { title: string; subtitle?: string; children: React.ReactNode }) {
+function Panel({ title, subtitle, action, children }: { title: string; subtitle?: string; action?: React.ReactNode; children: React.ReactNode }) {
   return (
     <section className="min-w-0 rounded-lg border border-[var(--tower-border)] bg-[var(--tower-surface)]">
-      <div className="border-b border-[var(--tower-border)] bg-[var(--tower-surface-muted)] px-5 py-3.5">
-        <p className="font-heading text-xl font-semibold tracking-[-0.015em] 2xl:text-2xl">{title}</p>
+      <div className="border-b border-[var(--tower-border)] bg-[var(--tower-surface-muted)] px-3 py-2.5 sm:px-5 sm:py-3.5">
+        <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+          <h2 className="font-heading text-xl font-semibold tracking-[-0.015em] 2xl:text-2xl">{title}</h2>
+          {action}
+        </div>
         {subtitle ? <p className="mt-1 text-base text-[var(--tower-ink-muted)]">{subtitle}</p> : null}
       </div>
-      <div className="p-5">{children}</div>
+      <div className="p-3 sm:p-5">{children}</div>
     </section>
   );
 }
@@ -774,9 +945,9 @@ function TopMetric({ icon: Icon, label, value, tone = 'ink' }: { icon: any; labe
       ? 'text-[var(--tower-green)]'
       : 'text-[var(--tower-ink)]';
   return (
-    <div className="bg-[var(--tower-surface)] px-5 py-4">
-      <div className="flex items-center gap-2 text-sm font-semibold text-[var(--tower-ink)]"><Icon className={cn('h-5 w-5', toneClass)} />{label}</div>
-      <p className={cn('mt-1 text-4xl font-semibold tabular-nums 2xl:text-5xl', toneClass)}>{value == null ? '—' : number(value, 0)}</p>
+    <div className="min-w-0 bg-[var(--tower-surface)] px-2 py-2 sm:px-5 sm:py-4">
+      <div className="flex items-center gap-1 text-xs font-semibold text-[var(--tower-ink)] sm:gap-2 sm:text-sm"><Icon className={cn('hidden h-5 w-5 shrink-0 sm:block', toneClass)} />{label}</div>
+      <p className={cn('mt-1 text-xl font-semibold tabular-nums sm:text-4xl 2xl:text-5xl', toneClass)}>{value == null ? '—' : number(value, 0)}</p>
     </div>
   );
 }
@@ -832,46 +1003,60 @@ function DataTable({
   headers,
   rows,
   columnTemplate,
+  essential = false,
 }: {
   headers: string[];
   rows: Array<Array<React.ReactNode>>;
   columnTemplate?: string;
+  essential?: boolean;
 }) {
-  const template = columnTemplate || `repeat(${headers.length}, minmax(0, 1fr))`;
+  const template = columnTemplate
+    ? columnTemplate.split(' ').map(width => `minmax(0, ${width})`).join(' ')
+    : `repeat(${headers.length}, minmax(0, 1fr))`;
+  const scrollable = headers.length > 4;
   return (
-    <div className="overflow-hidden rounded-md border border-[var(--tower-border)]">
-      <div
-        className="grid bg-[var(--tower-surface-muted)] text-sm font-semibold uppercase tracking-[0.04em] text-[var(--tower-ink-muted)]"
-        style={{ gridTemplateColumns: template }}
-      >
-        {headers.map((header) => (
-          <div key={header} className="min-w-0 px-3 py-2 leading-tight whitespace-normal">
-            {header}
-          </div>
-        ))}
-      </div>
-      <div className="divide-y divide-[var(--tower-border)]">
-        {rows.length === 0 ? (
-          <div className="px-3 py-6 text-center text-sm text-[var(--tower-ink-muted)]">Sin registros para esta vista.</div>
-        ) : rows.map((row, rowIndex) => (
-          <div
-            key={rowIndex}
-            className="tower-detail-row grid items-center"
-            style={{ gridTemplateColumns: template }}
-          >
-            {row.map((cell, cellIndex) => (
-              <div
-                key={cellIndex}
-                className={cn(
-                  'min-w-0 overflow-visible text-clip [overflow-wrap:anywhere] px-3 py-2 text-base leading-snug whitespace-normal 2xl:text-lg',
-                  cellIndex === 0 && 'font-semibold text-[var(--tower-ink)]',
-                )}
-              >
-                {cell ?? '—'}
+    <div className="overflow-x-auto rounded-md border border-[var(--tower-border)]" tabIndex={scrollable ? 0 : undefined}>
+      <div role="table" className={cn(headers.length === 5 && 'min-w-[25rem]', headers.length > 5 && 'min-w-[32rem]')}>
+        <div
+          role="row"
+          className="grid bg-[var(--tower-surface-muted)] text-sm font-semibold uppercase tracking-[0.04em] text-[var(--tower-ink-muted)]"
+          style={{ gridTemplateColumns: template }}
+        >
+          {headers.map((header) => (
+            <div key={header} role="columnheader" className="min-w-0 px-2 py-2 leading-tight whitespace-normal [overflow-wrap:anywhere] sm:px-3">
+              {header}
+            </div>
+          ))}
+        </div>
+        <div role="rowgroup" className="divide-y divide-[var(--tower-border)]">
+          {rows.length === 0 ? (
+            <div role="row">
+              <div role="cell" aria-colspan={headers.length} className="px-3 py-6 text-center text-sm text-[var(--tower-ink-muted)]">
+                Sin registros para esta vista.
               </div>
-            ))}
-          </div>
-        ))}
+            </div>
+          ) : rows.map((row, rowIndex) => (
+            <div
+              key={rowIndex}
+              role="row"
+              className={cn('grid items-center', essential && 'tower-review-row')}
+              style={{ gridTemplateColumns: template }}
+            >
+              {row.map((cell, cellIndex) => (
+                <div
+                  key={cellIndex}
+                  role="cell"
+                  className={cn(
+                    'min-w-0 px-2 py-2 text-sm leading-snug whitespace-normal [overflow-wrap:anywhere] sm:px-3 sm:text-base 2xl:text-lg',
+                    cellIndex === 0 && 'font-semibold text-[var(--tower-ink)]',
+                  )}
+                >
+                  {cell ?? '—'}
+                </div>
+              ))}
+            </div>
+          ))}
+        </div>
       </div>
     </div>
   );
@@ -939,11 +1124,9 @@ function WorkOrderProgress({ completed, open }: { completed: number; open: numbe
 }
 
 function HoursComparison({ planned, actual }: { planned: unknown; actual: unknown }) {
-  const plannedValue = Number(planned);
-  const actualValue = Number(actual);
-  const hasPlanned = Number.isFinite(plannedValue) && plannedValue > 0;
-  const hasActual = Number.isFinite(actualValue) && actualValue >= 0;
-  if (!hasPlanned || !hasActual) {
+  const plannedValue = finiteNumber(planned);
+  const actualValue = finiteNumber(actual);
+  if (plannedValue === null || plannedValue <= 0 || actualValue === null || actualValue < 0) {
     return <EmptyState title="Horas sin base suficiente" text="Se muestran cuando las órdenes cerradas tienen horas planificadas y reales registradas." />;
   }
   const max = Math.max(plannedValue, actualValue, 1);

@@ -78,6 +78,8 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: 'Sin acceso a inteligencia de condición.' }, { status: 403 });
   }
 
+  const assetId = request.nextUrl.searchParams.get('assetId')?.trim() || null;
+
   const since = new Date();
   since.setUTCFullYear(since.getUTCFullYear() - 2);
   const sinceIso = since.toISOString();
@@ -126,11 +128,11 @@ export async function GET(request: NextRequest) {
     if (result.error) return NextResponse.json({ error: result.error.message }, { status: 500 });
   }
 
-  const assets = assetsResult.data || [];
-  const runtime = (runtimeResult.data || []) as RuntimeReading[];
-  const usage = (usageResult.data || []) as FluidUsage[];
-  const waste = wasteResult.data || [];
-  const plans = plansResult.data || [];
+  const assets = (assetsResult.data || []).filter((row) => !assetId || row.id === assetId);
+  const runtime = ((runtimeResult.data || []) as RuntimeReading[]).filter((row) => !assetId || row.canonical_asset_id === assetId);
+  const usage = ((usageResult.data || []) as FluidUsage[]).filter((row) => !assetId || row.canonical_asset_id === assetId);
+  const waste = (wasteResult.data || []).filter((row: any) => !assetId || row.canonical_asset_id === assetId);
+  const plans = (plansResult.data || []).filter((row: any) => !assetId || row.canonical_asset_id === assetId);
   const reviews = new Map((reviewsResult.data || []).map((row) => [row.signal_key, row]));
 
   const runtimeByAsset = new Map<string, RuntimeReading[]>();

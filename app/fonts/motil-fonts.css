@@ -1,0 +1,14 @@
+/* Same four variable font families as the original Next root layout.
+ * Original upstream subset/weight definitions are preserved in each family.
+ * No network dependency during build or runtime. */
+@import './geist/wght.css';
+@import './geist-mono/wght.css';
+@import './montserrat/wght.css';
+@import './manrope/wght.css';
+
+.motil-local-fonts {
+  --font-geist-sans: 'Geist Variable', Arial, sans-serif;
+  --font-geist-mono: 'Geist Mono Variable', ui-monospace, monospace;
+  --font-montserrat: 'Montserrat Variable', Arial, sans-serif;
+  --font-manrope: 'Manrope Variable', Arial, sans-serif;
+}

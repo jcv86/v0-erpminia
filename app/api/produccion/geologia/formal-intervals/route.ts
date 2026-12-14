@@ -146,6 +146,12 @@ export async function PATCH(request: NextRequest) {
   if (nextStatus !== row.status && !transitions[String(row.status)]?.includes(nextStatus)) {
     return NextResponse.json({error:'Transición de estado no permitida'},{status:409});
   }
+  if (row.status === 'draft' && context.userId !== row.created_by) {
+    return NextResponse.json({error:'Solo quien creó el borrador puede editarlo o enviarlo.'},{status:403});
+  }
+  if (row.status === 'submitted' && nextStatus === 'draft' && context.userId === row.created_by) {
+    return NextResponse.json({error:'La devolución corresponde a otro profesional autorizado.'},{status:403});
+  }
 
   let patch:Record<string,unknown>={last_actor_id:context.userId};
   if (nextStatus !== row.status) {
@@ -175,7 +181,9 @@ export async function PATCH(request: NextRequest) {
   }
   const updated=await context.supabase.from('production_geology_formal_intervals')
     .update(patch).eq('organization_id',context.organizationId).eq('drill_hole_id',holeId)
-    .eq('id',intervalId).eq('status',row.status).select('id,status,updated_at,reviewed_at').maybeSingle();
+    .eq('id',intervalId).eq('status',row.status).eq('updated_at',row.updated_at)
+    .select('id,status,updated_at,reviewed_at').maybeSingle();
+  if (updated.error?.code === '42501') return NextResponse.json({error:updated.error.message},{status:403});
   if (updated.error) return unavailable(updated.error);
   if (!updated.data) return NextResponse.json({error:'El registro cambió desde tu última consulta. Actualiza la pantalla.'},{status:409});
   return NextResponse.json({row:updated.data});

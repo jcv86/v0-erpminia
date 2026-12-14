@@ -1,17 +1,13 @@
 import type { Metadata } from 'next';
 
-import { Geist, Geist_Mono, Manrope, Montserrat } from 'next/font/google';
 import { ThemeProvider } from 'next-themes';
 import { Toaster } from 'sonner';
 import { getLocale } from '@/lib/i18n/server';
 import { PwaServiceWorkerRegistrar } from '@/components/pwa/service-worker-registrar';
+import './fonts/motil-fonts.css';
 import './globals.css';
 import './motil-system.css';
 
-const geist = Geist({ subsets: ['latin'], variable: '--font-geist-sans', display: 'swap' });
-const geistMono = Geist_Mono({ subsets: ['latin'], variable: '--font-geist-mono', display: 'swap' });
-const montserrat = Montserrat({ subsets: ['latin'], variable: '--font-montserrat', display: 'swap' });
-const manrope = Manrope({ subsets: ['latin'], variable: '--font-manrope', display: 'swap' });
 const PWA_COMPAT_METADATA = { manifest: '/manifest.webmanifest' } as const;
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -98,7 +94,7 @@ export async function generateMetadata(): Promise<Metadata> {
 export default async function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   const locale = await getLocale();
   return (
-    <html lang={locale === 'en' ? 'en' : 'es-CL'} className={`${geist.variable} ${geistMono.variable} ${montserrat.variable} ${manrope.variable} scroll-smooth`} suppressHydrationWarning>
+    <html lang={locale === 'en' ? 'en' : 'es-CL'} className="motil-local-fonts scroll-smooth" suppressHydrationWarning>
       <head><meta charSet="utf-8" /></head>
       <body className="bg-background font-sans text-foreground antialiased selection:bg-primary/20 selection:text-foreground">
         <ThemeProvider attribute="class" defaultTheme="dark" enableSystem={false} storageKey="motil-theme" disableTransitionOnChange>

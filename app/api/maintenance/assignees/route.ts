@@ -2,8 +2,13 @@ export const dynamic = 'force-dynamic';
 
 import { NextRequest, NextResponse } from 'next/server';
 import { getOrganizationContext } from '@/lib/api/organization-context';
+import { MODULE_KEYS, requireModuleAccess } from '@/lib/api/module-access';
+import { filterAssigneesForWorkshop, resolveWorkshopHeadScope } from '@/lib/maintenance/workshop-site-scope';
 
 export async function GET(request: NextRequest) {
+  const access = await requireModuleAccess(request, MODULE_KEYS.MANT_OPERACIONES);
+  if (!access.authorized) return access.response;
+
   const context = await getOrganizationContext(request);
   if (!context.ok) return context.response;
 
@@ -18,7 +23,8 @@ export async function GET(request: NextRequest) {
 
     if (error) throw error;
 
-    return NextResponse.json({ assignees: data || [] });
+    const workshopScope = await resolveWorkshopHeadScope(context);
+    return NextResponse.json({ assignees: filterAssigneesForWorkshop(workshopScope, data || []) });
   } catch (error) {
     const message = error instanceof Error ? error.message : 'No se pudieron cargar los responsables';
     return NextResponse.json({ assignees: [], error: message }, { status: 500 });

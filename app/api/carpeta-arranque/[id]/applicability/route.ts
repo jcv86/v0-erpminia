@@ -1,12 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireModuleAccess, MODULE_KEYS } from '@/lib/api/module-access';
 import { getSupabaseServerClient } from '@/lib/supabase-server';
+import { LAPATAGUA_ORGANIZATION_ID } from '@/lib/api/lapatagua-eecc-portal';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const access = await requireModuleAccess(request, MODULE_KEYS.LEGAL_EECC);
   if (!access.authorized) return access.response;
+  if (access.organizationId !== LAPATAGUA_ORGANIZATION_ID) return NextResponse.json({error:'Sin acceso a esta organización'},{status:403});
   const { id } = await params;
   const db = getSupabaseServerClient();
   const { data: folder, error: folderError } = await db.from('carpetas_arranque').select('id').eq('id',id).maybeSingle();
@@ -19,6 +21,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
 export async function PUT(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const access = await requireModuleAccess(request, MODULE_KEYS.LEGAL_EECC,true);
   if (!access.authorized) return access.response;
+  if (access.organizationId !== LAPATAGUA_ORGANIZATION_ID) return NextResponse.json({error:'Sin acceso a esta organización'},{status:403});
   const { id } = await params;
   const body = await request.json().catch(()=>null);
   const index = Number(body?.slot_index);

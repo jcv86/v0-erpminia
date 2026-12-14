@@ -30,7 +30,12 @@ test('pending work is ranked by operational urgency, not date alone', () => {
 });
 
 test('Legal navigation does not duplicate the pending-work surface', () => {
-  assert.doesNotMatch(layout, /href: '\/dashboard\/legal\/inbox', label: 'Pendientes'/);
+  const primary = layout.match(/const primary = \[([\s\S]*?)\];/);
+  const secondary = layout.match(/const secondary = \[([\s\S]*?)\];/);
+  assert.ok(primary && secondary);
+  assert.doesNotMatch(primary[1], /\/dashboard\/legal\/inbox/);
+  assert.match(secondary[1], /href: '\/dashboard\/legal\/inbox', label: 'Pendientes'/);
+  assert.equal((layout.match(/\/dashboard\/legal\/inbox/g) || []).length, 1);
   assert.match(layout, /label: 'Hoy'/);
   assert.match(inbox, /Trabajo ordenado por urgencia, evidencia y siguiente acción/);
 });

@@ -24,16 +24,22 @@ test('cross-OT material review accepts ED planning and leadership only, never me
   assert.equal(canReviewMaterialAttention('general', 'ED'), false);
 });
 
-test('materials-review candidates never count an OT with recorded requirements', () => {
+test('materials-review candidates exclude reviewed requirements but retain unreviewed registered materials', () => {
+  const reviewed = { ...sample('high-2', 'high'), materials_required: true, materials_reviewed_at: '2026-12-10T20:00:00Z' };
   const result = summarizeMaterialAttention([
-    sample('critical-1', 'critical'),
-    sample('high-2', 'high'),
-    sample('normal-3', 'medium'),
+    sample('critical-1', 'critical'), reviewed, sample('normal-3', 'medium'),
   ], new Set(['high-2']));
   assert.equal(result.activeOrdersReviewed, 3);
   assert.equal(result.requirementsRegisteredOrders, 1);
   assert.equal(result.withoutRegisteredRequirements, 2);
+  assert.equal(result.reviewedRegisteredOrders, 1);
+  assert.equal(result.pendingReviewOrders, 2);
   assert.deepEqual(result.reviewCandidates.map((row) => row.workOrderId), ['critical-1', 'normal-3']);
+  const pending = summarizeMaterialAttention([sample('high-2', 'high')], new Set(['high-2']));
+  assert.equal(pending.pendingReviewOrders, 1);
+  assert.equal(pending.requirementsRegisteredOrders, 1);
+  assert.equal(pending.reviewCandidates[0].disposition, 'pending_review');
+  assert.equal(pending.reviewCandidates[0].hasRequirements, true);
 });
 
 test('a zero-material declaration is not fabricated and review order is deterministic', () => {
@@ -53,11 +59,22 @@ test('empty and complete review sets show exact zero counts', () => {
     activeOrdersReviewed: 0,
     requirementsRegisteredOrders: 0,
     withoutRegisteredRequirements: 0,
+    pendingReviewOrders: 0,
+    notRequiredOrders: 0,
+    requiredUnplannedOrders: 0,
+    conflictOrders: 0,
+    reviewedRegisteredOrders: 0,
+    attentionOrders: 0,
     reviewCandidates: [],
   });
-  const result = summarizeMaterialAttention([sample('ot-1', 'high')], new Set(['ot-1']));
+  const result = summarizeMaterialAttention([
+    { ...sample('ot-1', 'high'), materials_required: true, materials_reviewed_at: '2026-12-10T20:00:00Z' },
+  ], new Set(['ot-1']));
   assert.equal(result.withoutRegisteredRequirements, 0);
   assert.equal(result.requirementsRegisteredOrders, 1);
+  assert.equal(result.reviewedRegisteredOrders, 1);
+  assert.equal(result.attentionOrders, 0);
+  assert.deepEqual(result.reviewCandidates, []);
 });
 
 test('warehouse search treats underscores as literal characters, not SQL wildcards', () => {

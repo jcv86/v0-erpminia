@@ -7,6 +7,7 @@ import { PageHeader, PageHeaderContent, PageHeaderDescription, PageHeaderEyebrow
 import { StatePanel } from '@/components/ui/state-panel';
 import { WhatsappOperationalUpdates } from '@/components/production/whatsapp-operational-updates';
 import { PlantSourceCutoff } from '@/components/production/plant-source-cutoff';
+import { PlantReportReview } from '@/components/production/plant-report-review';
 
 type Row = { plant_shift_id:string; operation_date:string; shift_code:string|null; treated_metric_tons:number|null; mineral_moisture_pct:number|null; head_grade:number|null; concentrate_grade:number|null; tailings_grade:number|null; recovery_reported:number|null; recovery_by_grades_pct:number|null; metallurgy_state:string; source_file:string|null; source_row:number|null };
 type Data = {
@@ -49,7 +50,8 @@ export function PlantMetallurgyDashboard(){
   ].filter(Boolean) as Array<{title:string;detail:string}>;
   return <div className="space-y-6">
     <PageHeader><PageHeaderContent><PageHeaderEyebrow>Producción · Planta</PageHeaderEyebrow><PageHeaderTitle>Planta</PageHeaderTitle><PageHeaderDescription>{p?`Histórico de planta hasta ${date(p.dataThrough)}. La extracción y el stock más recientes se muestran aparte.`:'Tratamiento, ley, recuperación y cobre fino.'}</PageHeaderDescription></PageHeaderContent></PageHeader>
-    <WhatsappOperationalUpdates mode="plant"/>
+    <PlantReportReview officialCutoff={p?.dataThrough}/>
+    <details className="border-t"><summary className="cursor-pointer py-3 text-sm font-medium">Ver novedades de Planta</summary><WhatsappOperationalUpdates mode="plant"/></details>
     <PlantSourceCutoff/>
     {error?<StatePanel tone="error" title="No fue posible cargar Planta" description={error.message} actions={<Button variant="outline" onClick={()=>void mutate()}>Reintentar</Button>}/>:null}
     <section className="grid gap-px overflow-hidden rounded-lg border bg-border sm:grid-cols-3" aria-label="Indicadores de producción fino">{metrics.map(m=>{const Icon=m.icon;return <div key={m.label} className="bg-card px-5 py-4"><div className="flex items-center justify-between gap-3"><p className="text-xs text-muted-foreground">{m.label}</p><Icon className="h-4 w-4 text-muted-foreground"/></div><p className="mt-2 text-2xl font-semibold tracking-tight">{isLoading?'—':m.value}</p><p className="mt-1 text-xs text-muted-foreground">{m.detail}</p></div>})}</section>
@@ -58,7 +60,7 @@ export function PlantMetallurgyDashboard(){
         <div><h2 className="font-medium">Qué requiere atención</h2><p className="mt-1 text-xs text-muted-foreground">Sólo mostramos lo que necesita atención.</p></div>
         <span className="text-sm font-medium">{attention.length}</span>
       </div>
-      {attention.length?<div className="divide-y">{attention.slice(0,3).map(item=><div key={item.title} className="flex gap-3 px-4 py-3"><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground"/><div><p className="text-sm font-medium">{item.title}</p><p className="mt-1 text-xs text-muted-foreground">{item.detail}</p></div></div>)}</div>:<div className="px-4 py-4 text-sm text-muted-foreground">Sin excepciones relevantes.</div>}
+      {attention.length?<div className="divide-y">{attention.slice(0,3).map(item=><div key={item.title} className="flex gap-3 px-4 py-3"><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground"/><div><p className="text-sm font-medium">{item.title}</p><p className="mt-1 text-xs text-muted-foreground">{item.detail}</p></div></div>)}</div>:<div className="px-4 py-4 text-sm text-muted-foreground">{error?'No se pudo evaluar las excepciones.':!p?'Sin turnos para evaluar excepciones.':'Sin excepciones detectadas en los registros disponibles.'}</div>}
     </section>
 
     <details className="rounded-lg border bg-card">

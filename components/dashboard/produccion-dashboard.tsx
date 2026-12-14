@@ -107,9 +107,17 @@ export function ProduccionDashboard(){
       </div>
     </section>
 
-    <WhatsappOperationalUpdates mode="overview"/>
-    <ProductionSourceSnapshot/>
-    <div className="flex justify-end"><Link className="text-xs text-muted-foreground underline underline-offset-2" href="/dashboard/produccion/despachos">Ver despachos informados</Link></div>
+    <details className="rounded-lg border bg-card">
+      <summary className="cursor-pointer px-4 py-3 text-sm font-medium">
+        Fuentes y novedades operacionales
+        <span className="mt-1 block text-xs font-normal text-muted-foreground">WhatsApp operacional, corte fuente y despachos informados.</span>
+      </summary>
+      <div className="space-y-4 border-t p-4">
+        <WhatsappOperationalUpdates mode="overview"/>
+        <ProductionSourceSnapshot/>
+        <Link className="inline-flex items-center gap-1 text-xs font-medium underline underline-offset-2" href="/dashboard/produccion/despachos">Ver despachos informados <ArrowRight className="h-3 w-3"/></Link>
+      </div>
+    </details>
 
     <section className="rounded-lg border bg-card">
       <div className="border-b px-5 py-4"><h2 className="font-medium">Qué requiere atención</h2><p className="mt-1 text-xs text-muted-foreground">Alertas del histórico disponible. No cambian el dato más reciente.</p></div>

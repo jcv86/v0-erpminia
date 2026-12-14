@@ -114,6 +114,7 @@ export function Asset360PurchaseSection({
   openSupplyNeedsCount,
   materialShortageCount,
   costCenterCode,
+  recoveryFocused = false,
 }: {
   hasPurchaseEvidence: boolean;
   supplyChain: Asset360SupplyChainRow[];
@@ -123,6 +124,7 @@ export function Asset360PurchaseSection({
   openSupplyNeedsCount: number;
   materialShortageCount: number;
   costCenterCode?: string | null;
+  recoveryFocused?: boolean;
 }) {
   if (!hasPurchaseEvidence && supplyChain.length === 0) return null;
 
@@ -130,7 +132,7 @@ export function Asset360PurchaseSection({
     <details className="group rounded-lg border border-border bg-card">
       <SectionSummary
         title="Compras y abastecimiento"
-        hint={openSupplyNeedsCount > 0
+        hint={recoveryFocused ? 'Historial de abastecimiento y proveedores' : openSupplyNeedsCount > 0
           ? `${openSupplyNeedsCount} necesidades abiertas`
           : purchaseHistorySummary?.lastSupplier
             ? `Última compra: ${purchaseHistorySummary.lastSupplier}`
@@ -138,12 +140,14 @@ export function Asset360PurchaseSection({
       />
       <div className="border-t border-border">
         <div className="grid gap-4 p-4 sm:grid-cols-3">
+          {!recoveryFocused && (
           <IdentityItem
             icon={PackageCheck}
             label="Necesidades abiertas"
             value={openSupplyNeedsCount}
             meta={materialShortageCount > 0 ? `${materialShortageCount} quiebres de material` : 'Sin quiebres registrados'}
           />
+          )}
           <IdentityItem
             icon={Coins}
             label="Gasto histórico neto registrado"

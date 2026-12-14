@@ -18,12 +18,40 @@ export function workshopSiteFromKnownLocation(location?: string | null): Worksho
   return null;
 }
 
-export function workshopSiteFromRoleTitle(title?: string | null): WorkshopSite | null {
-  const text = String(title || '').trim().toLowerCase();
-  if (/\bmina\s+don jaime\b/.test(text)) return 'Don Jaime';
-  if (/\bmina\s+san pedro\b/.test(text)) return 'San Pedro';
-  if (/\bmina\s+peumo\b/.test(text)) return 'Peumo';
-  return null;
+export function workshopSiteFromRoleTitle(title?: string | null): WorkshopSite | 'CONFLICT' | null {
+  const text = String(title || '').trim().toLocaleLowerCase('es-CL').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const sites: WorkshopSite[] = [];
+  if (/\bdon\s+jaime\b/.test(text)) sites.push('Don Jaime');
+  if (/\bsan\s+pedro\b/.test(text)) sites.push('San Pedro');
+  if (/\bpeumo\b/.test(text)) sites.push('Peumo');
+  if (sites.length > 1) return 'CONFLICT';
+  if (sites.length === 0 || !(/\bmina\b/.test(text) || /\b(mecanico|taller)\b/.test(text))) return null;
+  return sites[0];
+}
+
+export type WorkshopAssignee = { role_title?: string | null };
+
+/**
+ * Workshop heads may assign people from their own labelled mine and people
+ * whose role has not been classified to a mine yet. An explicit label for a
+ * different mine is never exposed to them; unknown labels stay visible rather
+ * than being assigned to a mine without evidence.
+ */
+export function workshopHeadCanAccessAssignee(
+  scope: WorkshopHeadScope,
+  assignee: WorkshopAssignee,
+): boolean {
+  if (!scope.isWorkshopHead) return true;
+  if (!scope.personId) return false;
+  const assigneeSite = workshopSiteFromRoleTitle(assignee.role_title);
+  return !assigneeSite || assigneeSite === scope.site;
+}
+
+export function filterAssigneesForWorkshop<T extends WorkshopAssignee>(
+  scope: WorkshopHeadScope,
+  assignees: T[],
+): T[] {
+  return assignees.filter((assignee) => workshopHeadCanAccessAssignee(scope, assignee));
 }
 
 export type WorkshopHeadScope =

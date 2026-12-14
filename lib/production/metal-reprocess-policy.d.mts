@@ -1,0 +1,17 @@
+export const REPROCESS_ORG:string;
+export const REPROCESS_PROJECT:string;
+export const REPROCESS_REVISION:string;
+export const REPROCESS_DIGEST:string;
+export type ManifestEntry={id:string;message_id:number;sha256:string;size_bytes:number;scan_schema_version:number;scanned_at:string;sent_date:string};
+export type ExtractionMetrics={rows:number;widthErrors:number;formulaRows:number;mergedShiftRows:number;partial:boolean};
+export function reprocessDigest(entries:ManifestEntry[]):string;
+export function verifyReprocessManifest(raw:unknown,org:string):ManifestEntry[];
+export const REPROCESS_BASELINE_DIGEST:string;
+export function isRecoveryHeader(headers:unknown):boolean;
+export function reprocessBaselineDigest(entries:ManifestEntry[]):string;
+export function verifyRecoveredManifest(raw:unknown,org:string):ManifestEntry[];
+export function isBaselineMatch(row:unknown,entry:ManifestEntry,org:string,groupId:string):boolean;
+export const REPROCESS_LOCK_GRACE_MS:number;
+export function reprocessProgress(entries:ManifestEntry[],receipts:string[],locks:string[],lockCreatedAt?:Record<string,string>,nowMs?:number):{total:number;completed:number;completedIds:string[];pendingCount:number;quarantinedIds:string[];blocked:boolean;blockedIds:string[];next:ManifestEntry|null};
+export function extractionMetrics(x:unknown):ExtractionMetrics;
+export function compareExtractions(before:unknown,after:unknown):{before:ExtractionMetrics;after:ExtractionMetrics;tables:unknown[];publicationAllowed:false};
