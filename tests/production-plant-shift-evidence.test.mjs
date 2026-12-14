@@ -130,3 +130,10 @@ test('malformed layout and nonnumeric evidence cannot advance a measurement cuto
   assert.equal(result.summary.latestMeasuredDate,null);
   assert.equal(result.summary.latestCompleteCandidateDate,null);
 });
+
+test('stock reconciliation preserves the source, stock, canonical and latest response bindings',()=>{
+  const api=readFileSync(new URL('../app/api/produccion/planta-metalurgia/turnos-por-revisar/route.ts',import.meta.url),'utf8');
+  assert.match(api,/\[source,stock,canonical,latest\]\s*=\s*await Promise\.all\(\[\s*readSource\(\),\s*readMinasStockSource\(ctx\),\s*ctx\.supabase\.from\('production_plant_shifts'\)\s*\.select\('operation_date,shift_code',\{count:'exact'\}\)/);
+  assert.match(api,/const fail=canonical\.error\|\|latest\.error/);
+  assert.match(api,/buildPlantStockAlignment\(stock,stockSummary,reconciled,canonical\.data\|\|\[\]\)/);
+});

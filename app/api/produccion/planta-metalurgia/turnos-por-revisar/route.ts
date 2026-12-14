@@ -43,7 +43,7 @@ export async function GET(request:NextRequest) {
     }
     return {rows:[],verified:false};
   };
-  const [source,canonical,latest,stock]=await Promise.all([
+  const [source,stock,canonical,latest]=await Promise.all([
     readSource(),
     readMinasStockSource(ctx),
     ctx.supabase.from('production_plant_shifts')
