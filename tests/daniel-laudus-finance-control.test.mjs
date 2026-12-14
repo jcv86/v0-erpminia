@@ -222,7 +222,13 @@ test('Daniel finance runtime never queries the private integration schema direct
 
 test('Daniel finance exposure excludes invalid Laudus CxP from executive totals', () => {
   assert.match(loader, /laudus_accounts_payable_quality_v1/);
-  assert.match(loader, /quality_status', 'verificado'/);
+  assert.match(loader, /partitionPayablesQuality\(sourceOpenPayableRows\)/);
+  assert.match(loader, /readCompletePayables\(async/);
+  assert.match(loader, /count: 'exact'/);
+  assert.match(loader, /\.order\('id', \{ ascending: true \}\)/);
+  assert.match(loader, /payableCurrency\(row.currency_code\) === 'CLP'/);
+  assert.match(card, /sin moneda confirmada/);
+  assert.match(card, /en otras monedas, sin conversión/);
   assert.match(loader, /excludedOpenItems/);
   assert.match(loader, /excludedOpenAmountClp/);
   assert.match(loader, /invalid or incomplete Laudus payables are excluded from executive exposure until reviewed/);
