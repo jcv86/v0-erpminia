@@ -12,6 +12,7 @@ import Link from 'next/link';
 import type { GanttLiveEvidence } from '@/lib/gerencia/gantt-live-evidence';
 import type { MinasGanttReview } from '@/lib/gerencia/minas-gantt-types';
 import { currentPhase, ganttUnits, overallProgress, unitProgress, type GanttUnit } from '@/lib/gerencia/gantt-progress';
+import { developmentTasksForUnit } from '@/lib/gerencia/gantt-development-plan.mjs';
 
 type GanttAssignee = { fullName: string; roleKey: string };
 type GanttAssigneeResponse = { assignees: GanttAssignee[] };
@@ -226,6 +227,7 @@ export default function GanttProgressPage() {
               milestoneReviews?.find(review => review.work_item_key === item.key)?.decision === 'accepted',
             ).length;
             const canReview = reviewableUnitKeys.includes(unit.key);
+            const developmentTasks = developmentTasksForUnit(unit.key);
             return <article key={unit.key} className="space-y-4 px-5 py-5">
               <div className="grid gap-4 lg:grid-cols-[220px_1fr_100px] lg:items-center">
                 <div><div className="flex items-center gap-2"><h3 className="font-semibold">{unit.name}</h3><span className="rounded-full border px-2 py-0.5 text-[10px] font-medium text-muted-foreground">{sourceStatusLabel(unit.sourceStatus)}</span></div><p className="mt-1 text-xs text-muted-foreground">{unit.phase}</p><p className="mt-1 text-xs text-muted-foreground">{date.format(new Date(`${unit.startsOn}T12:00:00`))} → {date.format(new Date(`${unit.endsOn}T12:00:00`))}</p></div>
@@ -235,10 +237,20 @@ export default function GanttProgressPage() {
               <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-5">{unit.gates.map((gate) => <details key={gate.key} className="rounded-md border bg-muted/10 px-3 py-2"><summary className="cursor-pointer text-xs font-medium">{gate.label}<span className="ml-2 text-[10px] text-muted-foreground">{stateLabel(gate.state)}</span></summary><p className="mt-2 text-xs text-muted-foreground">{gate.evidence || 'Sin evidencia registrada todavía.'}</p></details>)}</div>
               <div className="grid gap-3 rounded-md bg-muted/25 px-4 py-3 text-sm md:grid-cols-2"><div><p className="text-xs font-medium text-muted-foreground">Siguiente paso</p><p className="mt-1">{unit.nextDelivery}</p></div><div><p className="text-xs font-medium text-muted-foreground">Qué lo detiene</p><p className="mt-1">{unit.blocker || 'Sin bloqueo registrado.'}</p></div></div>
               <OperationalEvidence unitKey={unit.key} evidence={operationalEvidence} />
+              {developmentTasks.length ? <section className="space-y-3" aria-label={`Plan de programación de ${unit.name}`}>
+                <div><h4 className="font-semibold">Plan de programación · {unit.name}</h4><p className="text-xs text-muted-foreground">{developmentTasks.length} tareas propuestas dentro de la etapa original. Las fuentes identificadas son un punto de partida: hay que verificar cada Excel antes de programar. Este plan no acredita avance, aceptación ni autoriza al worker autónomo.</p></div>
+                <div className="grid gap-3 xl:grid-cols-2">{developmentTasks.map(task => <article key={task.key} className="rounded-md border p-3 text-xs">
+                  <div className="flex items-start justify-between gap-3"><h5 className="text-sm font-medium">{task.title}</h5><span className="shrink-0 rounded-full border px-2 py-0.5 font-medium">{task.priority} · propuesta</span></div>
+                  <p className="mt-2 text-muted-foreground"><span className="font-medium text-foreground">Clave:</span> {task.key}</p>
+                  <p className="mt-1 text-muted-foreground"><span className="font-medium text-foreground">Fuente ({task.sourceState === 'metadata' ? 'metadatos identificados' : 'por confirmar'}):</span> {task.source}</p>
+                  <p className="mt-1 text-muted-foreground"><span className="font-medium text-foreground">Depende de:</span> {task.dependsOn.length ? task.dependsOn.join(', ') : 'Inventario inicial'}</p>
+                  <p className="mt-2 border-t pt-2 text-muted-foreground"><span className="font-medium text-foreground">Criterio verificable:</span> {task.criterion}</p>
+                </article>)}</div>
+              </section> : null}
                 {unit.workItems?.length ? (
                   <section className="space-y-3" aria-label={`Tareas de ${unit.name}`}>
                     <div>
-                      <h4 className="font-semibold">Hitos de desarrollo de Minas</h4>
+                      <h4 className="font-semibold">Hitos de desarrollo de {unit.name}</h4>
                       {milestoneReviews !== null ? <p className="text-sm font-medium">{closedMilestones} de {unit.workItems.length} hitos cerrados con respaldo</p> : null}
                       <p className="mt-1 text-xs text-muted-foreground">{unit.workPlanNote}</p>
                       {milestoneReviews === null ? <p className="mt-1 text-sm text-muted-foreground">Historial de hitos no disponible.</p> : null}
