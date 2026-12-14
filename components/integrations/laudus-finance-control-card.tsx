@@ -72,6 +72,11 @@ type FinanceControl = {
       includedStatus?: string;
       excludedOpenItems?: number;
       excludedOpenAmountClp?: number;
+      excludedClpItems?: number;
+      excludedUnknownCurrencyItems?: number;
+      excludedOtherCurrencyItems?: number;
+      verifiedNonClpItems?: number;
+      sourceOpenItems?: number;
       semantics?: string;
     };
     latestSync?: string | null;
@@ -247,7 +252,12 @@ export function LaudusFinanceControlCard() {
   const dueSoonPayables = Number(data?.accountsPayable?.dueWithin7Days || 0);
   const openPayableAmount = Number(data?.accountsPayable?.openAmountClp || 0);
   const excludedPayableItems = Number(data?.accountsPayable?.qualityGate?.excludedOpenItems || 0);
-  const excludedPayableAmount = Number(data?.accountsPayable?.qualityGate?.excludedOpenAmountClp || 0);
+  const qualityGate = data?.accountsPayable?.qualityGate;
+  const excludedClpItems = qualityGate?.excludedClpItems;
+  const excludedPayableAmount = qualityGate?.excludedOpenAmountClp;
+  const excludedUnknownCurrencyItems = qualityGate?.excludedUnknownCurrencyItems;
+  const excludedOtherCurrencyItems = qualityGate?.excludedOtherCurrencyItems;
+  const verifiedNonClpItems = qualityGate?.verifiedNonClpItems;
   const overduePayableAmount = Number(data?.accountsPayable?.overdueAmountClp || 0);
   const dueSoonPayableAmount = Number(data?.accountsPayable?.dueSoonAmountClp || 0);
   const agingData = data?.accountsPayable?.aging || [];
@@ -419,14 +429,19 @@ export function LaudusFinanceControlCard() {
         </div>
         <section className="grid gap-px overflow-hidden rounded-lg border bg-border lg:grid-cols-[1.4fr_1fr]" aria-label="Resumen financiero ejecutivo">
           <div className="bg-card p-5 md:p-6">
-            <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-primary">Exposición abierta</p>
+            <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-primary">Exposición abierta CLP</p>
             <p className="mt-3 text-4xl font-semibold tracking-tight">{isLoading ? '—' : compactMoney(openPayableAmount)}</p>
             <p className="mt-2 text-sm text-muted-foreground">
-              {number(openPayables)} CxP verificadas en Laudus. {number(overdueSharePct)}% del saldo está vencido.
+              {number(openPayables)} CxP verificadas en Laudus. {number(overdueSharePct)}% del saldo CLP está vencido.
+              {typeof verifiedNonClpItems === 'number' && verifiedNonClpItems > 0 ? ' '+number(verifiedNonClpItems)+' partidas verificadas en otras monedas no se suman al saldo CLP.' : ''}
             </p>
             {excludedPayableItems > 0 ? (
               <p className="mt-2 text-xs text-amber-700 dark:text-amber-300">
-                {number(excludedPayableItems)} registros por {compactMoney(excludedPayableAmount)} están excluidos del total ejecutivo por calidad pendiente.
+                {number(excludedPayableItems)} registros están excluidos del total ejecutivo por calidad pendiente.
+                {typeof excludedClpItems === 'number' && excludedClpItems > 0 && typeof excludedPayableAmount === 'number' ? ' '+number(excludedClpItems)+' en CLP: '+compactMoney(excludedPayableAmount)+'.' : ''}
+                {typeof excludedUnknownCurrencyItems === 'number' && excludedUnknownCurrencyItems > 0 ? ' '+number(excludedUnknownCurrencyItems)+' sin moneda confirmada.' : ''}
+                {typeof excludedOtherCurrencyItems === 'number' && excludedOtherCurrencyItems > 0 ? ' '+number(excludedOtherCurrencyItems)+' en otras monedas, sin conversión.' : ''}
+                {typeof excludedClpItems !== 'number' ? ' Monto por moneda no confirmado.' : ''}
               </p>
             ) : null}
             <div className="mt-5 flex flex-wrap gap-x-5 gap-y-2 text-xs">
