@@ -130,7 +130,15 @@ type FinanceControl = {
     latestOperationalSync?: string | null;
     operationalSyncAgeDays?: number | null;
     expectedCadence?: string;
+    payables?: FinanceSourceFreshness;
+    invoices?: FinanceSourceFreshness;
   };
+};
+
+type FinanceSourceFreshness = {
+  status: 'missing' | 'invalid' | 'future' | 'stale' | 'fresh';
+  latestSync: string | null;
+  ageDays: number | null;
 };
 
 const fetcher = async (url: string): Promise<FinanceControl> => {
@@ -201,6 +209,13 @@ function freshnessText(value?: string | null) {
   }).format(date)}`;
 }
 
+function sourceFreshnessText(source: FinanceSourceFreshness | undefined) {
+  if (!source || source.status === 'missing') return 'Sin sincronización';
+  if (source.status === 'invalid') return 'Fecha inválida';
+  if (source.status === 'future') return 'Fecha futura por revisar';
+  return freshnessText(source.latestSync);
+}
+
 export function LaudusFinanceControlCard() {
   const cockpitOpenedAt = useRef(Date.now());
   const [decisionNotice, setDecisionNotice] = useState<string | null>(null);
@@ -266,8 +281,10 @@ export function LaudusFinanceControlCard() {
   const costCenterUnresolved = Number(data?.costCenters?.unresolved || 0);
   const costCenterMatched = Number(data?.costCenters?.matched || 0);
   const costCenterIgnored = Number(data?.costCenters?.ignored || 0);
-  const operationalSyncAgeDays = data?.freshness?.operationalSyncAgeDays;
-  const freshnessIsStale = operationalSyncAgeDays !== null && operationalSyncAgeDays !== undefined && operationalSyncAgeDays > 0;
+  const payableFreshness = data?.freshness?.payables;
+  const invoiceFreshness = data?.freshness?.invoices;
+  const freshnessIsStale = payableFreshness?.status === 'stale' || invoiceFreshness?.status === 'stale';
+  const freshnessNeedsReview = payableFreshness?.status !== 'fresh' || invoiceFreshness?.status !== 'fresh';
   const accountingCurrent = Boolean(data?.accounting?.currentEnoughForExecutiveUse);
   const fixedAssetLinked = Number(data?.fixedAssets?.linkedToMotil || 0);
   const fixedAssetTotal = Number(data?.fixedAssets?.total || 0);
@@ -417,15 +434,20 @@ export function LaudusFinanceControlCard() {
       <CardContent className="space-y-5 p-4 sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-3">
           <div className="flex flex-wrap items-center gap-2">
-            <LaudusSourceMark state={isLoading ? 'syncing' : freshnessIsStale ? 'review' : 'connected'} />
+            <LaudusSourceMark state={isLoading ? 'syncing' : freshnessNeedsReview ? 'review' : 'connected'} />
             <p className="text-xs font-medium text-muted-foreground">Laudus · fuente financiera</p>
           </div>
           <div className="flex items-center gap-2">
             {!isLoading && freshnessIsStale ? <Badge variant="destructive">Dato atrasado</Badge> : null}
+            {!isLoading && !freshnessIsStale && freshnessNeedsReview ? <Badge variant="destructive">Frescura por revisar</Badge> : null}
             <p className="text-xs text-muted-foreground">
-              {isLoading ? 'Actualizando…' : freshnessText(data?.freshness?.latestOperationalSync)}
+              {isLoading ? 'Actualizando…' : `Actividad Laudus: ${freshnessText(data?.freshness?.latestOperationalSync)}`}
             </p>
           </div>
+        </div>
+        <div className="grid gap-2 text-xs sm:grid-cols-2" aria-label="Frescura de fuentes financieras">
+          <p className="rounded-md border px-3 py-2">Corte CxP · {sourceFreshnessText(payableFreshness)}{payableFreshness?.status === 'stale' ? ' · dato vencido' : ''}</p>
+          <p className="rounded-md border px-3 py-2">Corte facturas · {sourceFreshnessText(invoiceFreshness)}{invoiceFreshness?.status === 'stale' ? ' · dato vencido' : ''}</p>
         </div>
         <section className="grid gap-px overflow-hidden rounded-lg border bg-border lg:grid-cols-[1.4fr_1fr]" aria-label="Resumen financiero ejecutivo">
           <div className="bg-card p-5 md:p-6">

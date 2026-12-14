@@ -87,6 +87,21 @@ function addDaysToDateKey(key: string, days: number) {
   return new Date(Date.UTC(year, month - 1, day + days)).toISOString().slice(0, 10);
 }
 
+export function classifyFinanceSourceFreshness(value: string | null, now: Date) {
+  if (!value) return { status: 'missing' as const, latestSync: null, ageDays: null };
+  const timestamp = new Date(value);
+  if (!Number.isFinite(timestamp.getTime())) {
+    return { status: 'invalid' as const, latestSync: value, ageDays: null };
+  }
+  if (timestamp.getTime() > now.getTime()) {
+    return { status: 'future' as const, latestSync: value, ageDays: null };
+  }
+  const today = santiagoDateKey(now)!;
+  const sourceDay = santiagoDateKey(timestamp)!;
+  const ageDays = dateKeyToEpochDay(today) - dateKeyToEpochDay(sourceDay);
+  return { status: ageDays > 0 ? 'stale' as const : 'fresh' as const, latestSync: value, ageDays };
+}
+
 function monthKey(value: string | null) {
   return sourceDateKey(value)?.slice(0, 7) || null;
 }
@@ -345,6 +360,9 @@ export async function loadLaudusFinanceControl(
   const operationalSyncAgeDays = latestOperationalSyncKey
     ? Math.max(0, todayEpochDay - dateKeyToEpochDay(latestOperationalSyncKey))
     : null;
+  const observedAt = new Date();
+  const payableFreshness = classifyFinanceSourceFreshness(latestPayablesSync, observedAt);
+  const invoiceFreshness = classifyFinanceSourceFreshness(latestInvoicesSync, observedAt);
 
   const latestAccountingEntryDate = latestAccounting.data?.entry_date
     ? String(latestAccounting.data.entry_date)
@@ -461,6 +479,8 @@ export async function loadLaudusFinanceControl(
       latestOperationalSync,
       operationalSyncAgeDays,
       expectedCadence: 'daily',
+      payables: payableFreshness,
+      invoices: invoiceFreshness,
       latestPaymentsSync,
       latestPayablesSync,
       latestInvoicesSync,
