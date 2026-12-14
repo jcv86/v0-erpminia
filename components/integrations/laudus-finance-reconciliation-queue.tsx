@@ -12,13 +12,16 @@ type Row = {
   kind: 'accounts_payable_inconsistency' | 'invoice_trace' | 'purchase_order_reconciliation' | 'cost_center_reconciliation';
   issueType: string;
   evidenceReference: string | null;
+  fieldName?: string | null;
+  resolutionNote?: string | null;
+  priority?: 'high_confidence' | 'conflict' | 'review';
 };
 
 type Payload = {
   rows: Row[];
   canDecide: boolean;
   owner: { cargo: string; area: string };
-  summary: { pending: number; accountsPayable: number; purchaseOrders: number; costCenters: number; trace: number };
+  summary: { pending: number; loaded?: number; accountsPayable: number; purchaseOrders: number; costCenters: number; trace: number; highConfidence?: number; conflicts?: number };
 };
 
 const fetcher = async (url: string): Promise<Payload> => {
@@ -27,6 +30,10 @@ const fetcher = async (url: string): Promise<Payload> => {
   if (!response.ok) throw new Error(payload?.error || 'No fue posible cargar la conciliación financiera.');
   return payload;
 };
+
+function priorityLabel(row: Row) {
+  return row.priority === 'high_confidence' ? 'Alta confianza' : row.priority === 'conflict' ? 'Conflicto' : 'Revisión';
+}
 
 function label(row: Row) {
   if (row.kind === 'accounts_payable_inconsistency') return 'Cuenta por pagar inconsistente';
@@ -100,22 +107,29 @@ export function LaudusFinanceReconciliationQueue() {
           </div>
           <div className="text-right text-xs text-muted-foreground">
             <p>Responsable: {data?.owner?.cargo || 'Gerente de Finanzas'}</p>
-            <p>{data?.summary.pending ?? 0} pendientes · {data?.summary.accountsPayable ?? 0} CxP · {data?.summary.purchaseOrders ?? 0} OC · {data?.summary.costCenters ?? 0} centros · {data?.summary.trace ?? 0} trazabilidad</p>
+            <p>{data?.summary.pending ?? 0} pendientes · {data?.summary.loaded ?? data?.rows.length ?? 0} casos cargados</p>
+            <p>{data?.summary.highConfidence ?? 0} alta confianza · {data?.summary.conflicts ?? 0} conflictos en el lote</p>
+            <p>{data?.summary.accountsPayable ?? 0} CxP · {data?.summary.purchaseOrders ?? 0} OC · {data?.summary.costCenters ?? 0} centros · {data?.summary.trace ?? 0} trazabilidad</p>
           </div>
         </div>
       </div>
 
       <div className="px-4 py-4">
         <div className="rounded-md border bg-muted/20 p-3">
-          <p className="text-xs text-muted-foreground">{label(row)}</p>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-xs text-muted-foreground">{label(row)}</p>
+            <span className="text-xs font-medium">{priorityLabel(row)}</span>
+          </div>
           <p className="mt-1 text-sm font-medium">{row.issueType}</p>
+          {row.fieldName ? <p className="mt-1 text-xs text-muted-foreground">Campo: {row.fieldName}</p> : null}
+          {row.resolutionNote ? <p className="mt-2 break-words text-xs leading-5">{row.resolutionNote}</p> : null}
           <p className="mt-2 break-words text-xs leading-5 text-muted-foreground">{row.evidenceReference || 'Sin evidencia adicional.'}</p>
         </div>
 
         <div className="mt-3 flex items-start gap-2 rounded-md border bg-muted/20 p-3">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
           <p className="text-xs leading-5 text-muted-foreground">
-            Aceptar registra tu revisión de la evidencia, no corrige la factura ni el pago. No adoptar conserva el caso como evidencia descartada. El motivo queda registrado.
+            Aceptar registra tu revisión de la evidencia; no asigna proveedor ni corrige la factura o el pago. No adoptar conserva el caso como evidencia descartada. El motivo queda registrado.
           </p>
         </div>
 
