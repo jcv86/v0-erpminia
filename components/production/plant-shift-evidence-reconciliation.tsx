@@ -5,12 +5,12 @@ import useSWR from 'swr';
 type Case={key:string;operationDate:string|null;shift:string|null;status:string;treatedTmsRaw:string|null;
   headGradeRaw:string|null;sourceCount:number;duplicateCount:number;independentSources:number;
   magnitudeAnomaly:boolean;conflictingFields:string[];ocrDisagreementFields:string[];
-  hasFormulaError:boolean;
+  hasFormulaError:boolean;structureReview:boolean;
   sourceRefs:Array<{messageId:string;attachmentId:string;rowIndex:number;tableIndex:number;
     treatedTmsRaw:string|null;headGradeRaw:string|null;humidityRaw:string|null;recoveryRaw:string|null;dateResolution:string}>;};
 type Data={summary:{sourceRows:number;reviewCases:number;duplicateCopies:number;conflictingSources:number;
   missingMeasurements:number;missingIdentity:number;magnitudeAnomalies:number;
-    ocrDisagreements:number;formulaErrors:number;
+    ocrDisagreements:number;formulaErrors:number;structureReview:number;
     latestMeasuredDate:string|null;latestCompleteCandidateDate:string|null;latestTemplateDate:string|null};
   items:Case[];canonicalThrough:string|null;note:string};
 const fetcher=async(url:string):Promise<Data>=>{
@@ -23,7 +23,7 @@ const status=(s:string)=>({
   needs_review:'Revisar fuente',missing_identity:'Fecha/turno sin resolver',
   conflicting_sources:'Fuentes contradictorias',missing_measurements:'Faltan mediciones',
   magnitude_anomaly:'Magnitud inusual',ocr_disagreement:'Lectura OCR por comprobar',
-  source_formula_error:'Fórmula origen con error',
+  source_formula_error:'Fórmula origen con error',structure_review:'Revisar columnas de origen',
   already_canonical:'Ya registrado',
 }[s]||'Por revisar');
 const fieldLabels:Record<string,string>={
@@ -48,6 +48,7 @@ export function PlantShiftEvidenceReconciliation(){
           ['Conflictos entre fuentes',data.summary.conflictingSources],
           ['Lecturas OCR divergentes',data.summary.ocrDisagreements],
           ['Incompletos',data.summary.missingMeasurements+data.summary.missingIdentity],
+          ['Columnas por revisar',data.summary.structureReview],
           ['Magnitudes inusuales',data.summary.magnitudeAnomalies],
         ].map(([name,value])=><div key={name} className="bg-card px-4 py-3">
           <p className="text-xs text-muted-foreground">{name}</p>
@@ -75,6 +76,7 @@ export function PlantShiftEvidenceReconciliation(){
               {r.duplicateCount>0?' ('+r.duplicateCount+' copias)':''}</td>
             <td className="px-4 py-2">
               <span>{status(r.status)}</span>
+              {r.structureReview?<p className="mt-1 text-xs text-muted-foreground">Columnas ambiguas: cotejar imagen original antes de usar cifras.</p>:null}
               {r.hasFormulaError?<p className="mt-1 text-amber-700 dark:text-amber-400">
                 La planilla contiene errores de fórmula; revisar la fuente sin convertirlos a cero.
               </p>:null}
