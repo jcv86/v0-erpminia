@@ -34,7 +34,11 @@ test('local module permission is mandatory and cross-domain expansion is permiss
 
   assert.match(inventoryRoute, /MODULE_KEYS\.BODEGA_INVENTARIO/);
   assert.match(inventoryRoute, /MODULE_KEYS\.FIN_COMPRAS/);
-  assert.match(inventoryRoute, /procurementAccess\.authorized \? \['inventory', 'procurement'\] : \['inventory'\]/);
+  assert.match(inventoryRoute, /if \(!inventoryAccess\.authorized\) return inventoryAccess\.response;/);
+  assert.match(inventoryRoute, /if \(!context\.ok\) return context\.response;/);
+  assert.match(inventoryRoute, /if \(inventoryAccess\.user\.id !== context\.userId \|\| inventoryAccess\.organizationId !== context\.organizationId\) \{\s*return NextResponse\.json\([\s\S]*?status: 403/);
+  assert.match(inventoryRoute, /const canReadProcurement = procurementAccess\.authorized && procurementAccess\.user\.id === context\.userId && procurementAccess\.organizationId === context\.organizationId;/);
+  assert.match(inventoryRoute, /allowedDomains: canReadProcurement \? \['inventory', 'procurement'\] : \['inventory'\]/);
 
   assert.match(procurementRoute, /MODULE_KEYS\.FIN_COMPRAS/);
   assert.match(procurementRoute, /MODULE_KEYS\.BODEGA_INVENTARIO/);
@@ -72,12 +76,17 @@ test('shared runtime stays read-only canonical freshness-aware and module-first'
   assert.match(runtime, /production_source_fidelity_exceptions_v1/);
   assert.match(runtime, /finance_overview/);
   assert.match(runtime, /canonical_finance_cost_centers/);
-  assert.match(runtime, /finance_asset_reconciliation_v1/);
+  assert.match(runtime, /canonical_finance_suppliers/);
+  assert.match(runtime, /procurement_accounts_payable_aging_summary_v1/);
+  assert.match(runtime, /procurement_cash_forecast_summary_v1/);
+  assert.match(runtime, /motil_laudus_finance_review_queue/);
+  assert.match(runtime, /motil_laudus_fixed_asset_review_queue/);
+  assert.match(runtime, /maintenance_asset_economic_history_v1/);
   assert.match(runtime, /maintenance_cost_by_cost_center_v1/);
   assert.match(runtime, /latest_snapshot_date/);
   assert.match(runtime, /latest_order_date/);
   assert.match(runtime, /latest_fine_copper_date/);
-  assert.match(runtime, /overview_last_financial_activity/);
+  assert.match(runtime, /overview_last_event_at/);
   assert.match(runtime, /latest_cost_center_event_at/);
   assert.match(runtime, /No presentes un snapshot antiguo como tiempo real/);
   assert.match(runtime, /separa valores reportados por fuente de cálculos determinísticos/);

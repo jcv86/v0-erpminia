@@ -59,32 +59,26 @@ export default function RrhhPage() {
   const withoutProfile = people.filter((person) => !person.profile_id).length;
   const openCases = people.reduce((sum, person) => sum + person.evidence.openCaseCount, 0);
   const countsUnavailable = loading || Boolean(error);
+  const displayCount = (value: number) => countsUnavailable ? '—' : value;
 
   return (
     <div className="space-y-5">
       <PageHeader>
         <PageHeaderContent>
-          <PageHeaderEyebrow>Personas · RRHH</PageHeaderEyebrow>
-          <PageHeaderTitle>Recursos Humanos</PageHeaderTitle>
+          <PageHeaderEyebrow>RRHH</PageHeaderEyebrow>
+          <PageHeaderTitle>Personas</PageHeaderTitle>
           <PageHeaderDescription>
-            Identidad laboral canónica, evidencia operacional y trazabilidad histórica de cada persona. La cuenta de acceso al ERP es independiente de la ficha laboral.
+            Personas, rol y evidencia operacional en una sola vista. La cuenta de acceso se mantiene separada de la ficha laboral.
           </PageHeaderDescription>
         </PageHeaderContent>
       </PageHeader>
 
-      <div className="grid gap-px overflow-hidden rounded-lg border bg-border sm:grid-cols-4">
-        {[
-          ['Personas canónicas', people.length],
-          ['Activas', active],
-          ['Sin usuario vinculado', withoutProfile],
-          ['Casos abiertos', openCases],
-        ].map(([label, value]) => (
-          <div key={label} className="bg-card px-4 py-3">
-            <p className="text-xs text-muted-foreground">{label}</p>
-            <p className="mt-1 text-xl font-semibold">{countsUnavailable ? '—' : value}</p>
-          </div>
-        ))}
-      </div>
+      <section className="rounded-lg border bg-card px-4 py-3" aria-label="Estado de Personas">
+        <div className="flex flex-col gap-2 text-sm text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
+          <p>{countsUnavailable ? 'Resumen no disponible' : `${displayCount(active)} activas · ${displayCount(withoutProfile)} sin acceso vinculado · ${displayCount(openCases)} casos abiertos`}</p>
+          <Link href="/dashboard/rrhh/calendario" className="font-medium text-foreground hover:underline">Calendario</Link>
+        </div>
+      </section>
 
       <div className="relative max-w-xl">
         <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
@@ -111,7 +105,7 @@ export default function RrhhPage() {
                 {person.evidence.workOrderCount} OT · {person.evidence.activityCount} actividades · {person.evidence.caseCount} casos
               </div>
               <div className="text-right">
-                <p className="text-xs text-muted-foreground">Score vigente</p>
+                <p className="text-xs text-muted-foreground">Evaluación</p>
                 <p className="font-semibold tabular-nums">{person.evidence.latestScore ?? '—'}</p>
               </div>
             </Link>

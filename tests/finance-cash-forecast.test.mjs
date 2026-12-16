@@ -5,6 +5,7 @@ import fs from 'node:fs';
 const migration = fs.readFileSync('supabase/migrations/20260827192000_add_procurement_cash_forecast_v1.sql','utf8');
 const route = fs.readFileSync('app/api/finance/executive/route.ts','utf8');
 const page = fs.readFileSync('app/dashboard/finanzas/page.tsx','utf8');
+const payments = fs.readFileSync('app/dashboard/finanzas/pagos/page.tsx','utf8');
 
 test('cash forecast uses only real payable due dates and keeps undated obligations explicit',()=>{
   assert.match(migration,/due_date is null then 'no_due_date'/i);
@@ -28,12 +29,12 @@ test('finance executive API exposes forecast tenant scoped through organization 
   assert.match(route,/cashForecast: cashForecast\.data \|\| \[\]/);
 });
 
-test('finance UI renders 7 30 60 90 day horizons and honest empty state',()=>{
-  assert.match(page,/Forecast de caja/);
-  assert.match(page,/Próx\. 7 días/);
-  assert.match(page,/Próx\. 30 días/);
-  assert.match(page,/Próx\. 60 días/);
-  assert.match(page,/Próx\. 90 días/);
-  assert.match(page,/No hay obligaciones aprobadas con saldo pendiente para proyectar/);
-  assert.match(page,/Las cuentas sin fecha se mantienen fuera del forecast/);
+test('payments keeps short-term treasury actionable without expanding the full forecast on summary',()=>{
+  assert.match(payments,/days_to_due/);
+  assert.match(payments,/Vencidas/);
+  assert.match(payments,/Sin vencimiento/);
+  assert.match(page,/LaudusFinanceControlCard/);
+  assert.doesNotMatch(page,/Próx\. 30 días/);
+  assert.doesNotMatch(page,/Próx\. 60 días/);
+  assert.doesNotMatch(page,/Próx\. 90 días/);
 });

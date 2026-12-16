@@ -3,9 +3,13 @@
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
+import { useAuth } from '@/hooks/use-auth';
 import { ArrowUpRight, X } from 'lucide-react';
 import { resolveAssistantContext } from '@/lib/intelligence/assistant-context';
 import { SpecialistAssistantBody } from '@/components/intelligence/specialist-assistant-body';
+import { ControlledMemoryPopover } from '@/components/intelligence/controlled-memory-popover';
+import { useMotilSkillAvailability } from '@/hooks/use-motil-skill-availability';
+import { resolveBodegaAssistantDomain } from '@/lib/intelligence/motil-movement-book-evidence.mjs';
 
 const maintenanceToolCopy: Record<string, string> = {
   search_assets: 'Activos',
@@ -20,6 +24,8 @@ const maintenanceToolCopy: Record<string, string> = {
 };
 
 const inventoryToolCopy: Record<string, string> = {
+  read_motil_movement_book: 'Libro de movimientos MOTIL',
+  read_laudus_motil_reconciliation: 'Referencia Laudus',
   read_inventory_overview: 'Resumen de inventario',
   read_inventory_attention: 'Excepciones de stock',
   read_inventory_freshness: 'Frescura de inventario',
@@ -85,6 +91,10 @@ const executiveToolCopy: Record<string, string> = {
   read_executive_finance: 'Finanzas',
 };
 
+function normalizeCargo(value: unknown) {
+  return String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
 const specialistConfig = {
   maintenance: {
     endpoint: '/api/maintenance/senior-assistant',
@@ -103,7 +113,7 @@ const specialistConfig = {
   inventory: {
     endpoint: '/api/inventory/assistant',
     loadingCopy: 'Cargando inventario canónico…',
-    emptyCopy: 'Pregunta por stock, quiebres, reposición, valorización y dependencias de compras. La frescura de la fuente se declara explícitamente.',
+    emptyCopy: 'Consulta saldos, recepciones y entregas del libro MOTIL. Los materiales sin apertura siguen pendientes de conteo; Laudus es sólo referencia de conciliación.',
     placeholder: 'Pregunta al Asistente de Inventario…',
     toolCopy: inventoryToolCopy,
   },
@@ -135,6 +145,13 @@ const specialistConfig = {
     placeholder: 'Pregunta al Asistente de Documentos…',
     toolCopy: documentsToolCopy,
   },
+  legal: {
+    endpoint: '/api/legal/asistente',
+    loadingCopy: 'Cargando contratos, pagos, proveedores y evidencia legal…',
+    emptyCopy: 'Pregunta por contratos, estados de pago, proveedores, vencimientos, permisos o transferencias. El asistente separa avance, facturación y pago.',
+    placeholder: 'Pregunta al Asistente Legal MOTIL…',
+    toolCopy: documentsToolCopy,
+  },
   data_health: {
     endpoint: '/api/data-quality/assistant',
     loadingCopy: 'Cargando salud y cobertura de fuentes autorizadas…',
@@ -152,6 +169,19 @@ const specialistConfig = {
 } as const;
 
 type SpecialistDomain = keyof typeof specialistConfig;
+
+const controlledMemoryDomains = new Set<string>([
+  'executive',
+  'maintenance',
+  'geology',
+  'inventory',
+  'procurement',
+  'production',
+  'finance',
+  'documents',
+  'legal',
+  'data_health',
+]);
 
 export function SeniorAssistantMark({ className = '' }: { className?: string }) {
   return (
@@ -171,11 +201,103 @@ export function SeniorAssistantMark({ className = '' }: { className?: string }) 
 
 export function SeniorAssistantWidget() {
   const pathname = usePathname();
-  const [open, setOpen] = useState(false);
+  const { user } = useAuth();
+  const skillAvailability = useMotilSkillAvailability();
+  // The cookie only controls visibility; the endpoint verifies cargo and permissions on the server.
+  const normalizedRole = normalizeCargo(user?.cargo);
+  const isProjectEngineer = normalizedRole === 'jefe ingenieria y proyectos';
+  const isPlanningAssistant = normalizedRole === 'asistente ingenieria y planificacion minas';
+  const engineeringCargo = ['jefe ing. pla mina', 'jefe ingenieria y proyectos', 'asistente ingenieria y planificacion minas'].includes(normalizedRole);
+  const isEngineeringContext = pathname === '/dashboard' || pathname.startsWith('/dashboard/produccion/topografia') || pathname.startsWith('/dashboard/ingenieria/proyectos') || pathname.startsWith('/dashboard/planificacion');
+  const engineeringAssistant = engineeringCargo && isEngineeringContext ? {
+    endpoint: '/api/intelligence/engineering-assistant',
+    loadingCopy: 'Verificando el plan, tus tareas y las brechas de fuente…',
+    emptyCopy: 'Las respuestas usan evidencia vigente del cargo. No se modifican datos ni se guarda historial.',
+    placeholder: isProjectEngineer ? 'Consulta evidencia de Ingeniería…' : 'Consulta sobre planificación minera…',
+    toolCopy: {},
+  } : null;
+  const engineeringPrompts = [
+    '¿Cuál es el estado real del plan minero?',
+    '¿Qué fuentes topográficas impiden comparar el avance?',
+    '¿Qué debo verificar primero con Operaciones?',
+  ];
+  const mineProfiles = {
+    'jefe mina peumo': {
+      title: 'Asistente de Mina · Peumo',
+      context: 'Jefatura de Mina Peumo',
+      starters: [
+        '¿Cuáles son las prioridades verificadas de Peumo?',
+        'Genera un informe semanal de la mina Peumo.',
+        '¿Qué indica el plan disponible y qué información sigue faltando?',
+      ],
+    },
+    'jefe mina don jaime': {
+      title: 'Asistente de Mina · Don Jaime',
+      context: 'Jefatura de Mina Don Jaime',
+      starters: [
+        '¿Qué requiere atención en Don Jaime?',
+        'Dame el avance verificable del plan de Don Jaime.',
+        'Prepara el reporte semanal de producción y mantenimiento.',
+      ],
+    },
+    'jefe de taller mina don jaime': {
+      title: 'Asistente de Taller · Don Jaime',
+      context: 'Taller Don Jaime',
+      starters: [
+        '¿Qué OT debo priorizar y cuáles puedo cerrar?',
+        'Muéstrame pendientes de repuestos, fotos y aprobación.',
+        'Genera un informe semanal del taller.',
+      ],
+    },
+    'jefe de taller mina peumo': {
+      title: 'Asistente de Taller · Peumo', context: 'Taller Peumo',
+      starters: ['¿Qué OT requieren atención en mi taller?', '¿Qué pendientes de evidencia o materiales bloquean el cierre?', 'Prepara un reporte semanal del taller con fuentes y pendientes.'],
+    },
+    'jefe de taller mina san pedro': {
+      title: 'Asistente de Taller · San Pedro', context: 'Taller San Pedro',
+      starters: ['¿Qué OT requieren atención en mi taller?', '¿Qué pendientes de evidencia o materiales bloquean el cierre?', 'Prepara un reporte semanal del taller con fuentes y pendientes.'],
+    },
+    'mecanico mina don jaime': {
+      title: 'Asistente de Mecánico · Don Jaime', context: 'Trabajo asignado · Don Jaime',
+      starters: ['¿Qué OT están asignadas a mí y qué evidencia falta?', '¿Qué equipo de mis OT requiere seguimiento?', 'Prepara mi resumen semanal de trabajo y pendientes.'],
+    },
+    'mecanico mina peumo': {
+      title: 'Asistente de Mecánico · Peumo', context: 'Trabajo asignado · Peumo',
+      starters: ['¿Qué OT están asignadas a mí y qué evidencia falta?', '¿Qué equipo de mis OT requiere seguimiento?', 'Prepara mi resumen semanal de trabajo y pendientes.'],
+    },
+  } as const;
+  const roleProfile = mineProfiles[normalizedRole as keyof typeof mineProfiles] || null;
   const context = useMemo(() => resolveAssistantContext(pathname), [pathname]);
-  const specialist = Object.prototype.hasOwnProperty.call(specialistConfig, context.domain)
-    ? specialistConfig[context.domain as SpecialistDomain]
+  const effectiveDomain = resolveBodegaAssistantDomain(normalizedRole, pathname, context.domain) as typeof context.domain;
+  const bodegaRole = normalizedRole === 'jefe bodega' && effectiveDomain === 'inventory' ? {
+    title: 'Asistente de Bodega', context: 'Bodega Central · Libro MOTIL',
+    starters: ['¿Cuál es el estado del piloto de Bodega?', '¿Qué materiales tienen saldo disponible en el piloto?', '¿Qué movimientos requieren conciliación?'],
+  } : null;
+  const operationsRole = normalizedRole === 'gerente de operaciones' ? {
+    title: 'Asistente de Operaciones', context: 'Vista ejecutiva operacional',
+    starters: ['¿Qué excepciones requieren decisión hoy?', 'Resume mantenimiento, inventario y compras con fecha de corte.', '¿Qué riesgos operacionales tienen evidencia suficiente?'],
+  } : null;
+  // Only the server-validated assistant may access the data. This cookie is UI context alone.
+  const mineAssistant = roleProfile ? {
+    endpoint: '/api/intelligence/mine-role-assistant',
+    loadingCopy: 'Leyendo evidencia de tu mina y cargo…',
+    emptyCopy: 'Consulta tus OT, equipos, avance, seguridad y prioridades. Los informes indican fecha de fuente; las solicitudes quedan pendientes de revisión.',
+    placeholder: 'Pregunta a tu asistente operacional…',
+    toolCopy: {},
+  } : null;
+  const [open, setOpen] = useState(false);
+  const regularSpecialist = Object.prototype.hasOwnProperty.call(specialistConfig, effectiveDomain)
+    ? specialistConfig[effectiveDomain as SpecialistDomain]
     : null;
+  const specialist = mineAssistant || engineeringAssistant || regularSpecialist;
+  const displayTitle = roleProfile?.title || bodegaRole?.title || operationsRole?.title || (engineeringAssistant ? (isProjectEngineer ? 'Asistente de Ingeniería y Proyectos' : isPlanningAssistant ? 'Asistente de Planificación Minas' : 'Asistente de Ingeniería Minera') : context.title);
+  const displayContext = roleProfile?.context || bodegaRole?.context || operationsRole?.context || (engineeringAssistant ? (isProjectEngineer ? 'Ingeniería / Proyectos y fuentes mineras' : 'Ingeniería / Topografía') : context.label);
+  const showsControlledMemory = !mineAssistant && !engineeringAssistant && controlledMemoryDomains.has(effectiveDomain);
+  const contextualStarters = roleProfile?.starters || bodegaRole?.starters || operationsRole?.starters
+    ? [...(roleProfile?.starters || bodegaRole?.starters || operationsRole?.starters || [])]
+    : engineeringAssistant
+      ? engineeringPrompts
+      : skillAvailability.promptsFor(effectiveDomain, context.suggestedPrompts);
 
   useEffect(() => {
     if (!open) return;
@@ -190,7 +312,7 @@ export function SeniorAssistantWidget() {
     <>
       {open ? (
         <section
-          aria-label={context.title}
+          aria-label={displayTitle}
           className={specialist
             ? 'fixed bottom-24 right-4 z-50 flex h-[min(700px,calc(100vh-7rem))] w-[min(460px,calc(100vw-2rem))] flex-col overflow-hidden rounded-xl border border-border bg-card shadow-xl md:right-6'
             : 'fixed bottom-24 right-4 z-50 w-[min(23rem,calc(100vw-2rem))] overflow-hidden rounded-lg border border-border bg-card shadow-xl md:right-6'}
@@ -200,9 +322,10 @@ export function SeniorAssistantWidget() {
               <SeniorAssistantMark className="size-10" />
             </div>
             <div className="min-w-0 flex-1">
-              <p className="font-heading text-sm font-semibold text-foreground">{context.title}</p>
-              <p className="mt-0.5 truncate text-xs text-muted-foreground">Contexto: {context.label}</p>
+              <p className="font-heading text-sm font-semibold text-foreground">{displayTitle}</p>
+              <p className="mt-0.5 truncate text-xs text-muted-foreground">Contexto: {displayContext}</p>
             </div>
+            {showsControlledMemory ? <ControlledMemoryPopover /> : null}
             <button type="button" onClick={() => setOpen(false)} className="inline-flex size-9 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary" aria-label={`Cerrar ${context.title}`}>
               <X className="size-4" />
             </button>
@@ -210,12 +333,14 @@ export function SeniorAssistantWidget() {
 
           {specialist ? (
             <SpecialistAssistantBody
+              key={`${specialist.endpoint}:${user?.id || ''}:${normalizedRole}`}
               endpoint={specialist.endpoint}
-              starters={context.suggestedPrompts}
+              starters={contextualStarters}
               emptyCopy={specialist.emptyCopy}
               loadingCopy={specialist.loadingCopy}
               placeholder={specialist.placeholder}
               toolCopy={specialist.toolCopy}
+              onOpenEvidence={() => setOpen(false)}
             />
           ) : (
             <div className="space-y-4 p-4">
@@ -245,12 +370,12 @@ export function SeniorAssistantWidget() {
       <button
         type="button"
         onClick={() => setOpen((current) => !current)}
-        className="fixed bottom-5 right-4 z-50 flex size-16 items-center justify-center rounded-full border border-primary/50 bg-card shadow-lg transition-transform hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background md:right-6"
+        className="fixed bottom-4 right-3 z-50 flex size-12 items-center justify-center rounded-full border border-primary/50 bg-card shadow-lg transition-transform hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background md:right-5 md:size-14"
         aria-label={open ? `Cerrar ${context.title}` : `Abrir ${context.title}`}
         aria-expanded={open}
         title={context.title}
       >
-        <SeniorAssistantMark className="size-14" />
+        <SeniorAssistantMark className="size-10 md:size-12" />
         <span className="sr-only">{context.title}</span>
       </button>
     </>

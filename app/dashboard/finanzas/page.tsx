@@ -1,110 +1,145 @@
-'use client';
-
-import { useState } from 'react';
+import { SharedProjectPortfolio } from '@/components/project-control/shared-project-portfolio';
 import Link from 'next/link';
-import useSWR from 'swr';
-import { FileSearch } from 'lucide-react';
+import { ArrowRight } from 'lucide-react';
+import { LaudusFinanceControlCard } from '@/components/integrations/laudus-finance-control-card';
+import { LaudusFinanceStatusStrip } from '@/components/integrations/laudus-finance-status-strip';
+import { LaudusFinanceReconciliationQueue } from '@/components/integrations/laudus-finance-reconciliation-queue';
+import { PurchaseOrderEvidence } from '@/components/finance/purchase-order-evidence';
+import { AssetCandidateReviewSignal } from '@/components/finance/asset-candidate-review-signal';
 
-type Row = Record<string, string | number | null>;
-type Response = { overview?: Row | null; topAssets?: Row[]; topProducts?: Row[]; topSuppliers?: Row[]; topCostCenters?: Row[]; validation?: Row | null; recentEvents?: Row[]; operationalProcurement?: Row | null; operationalProcurementEvents?: Row[]; treasury?: Row[]; treasuryAging?: Row[]; cashForecast?: Row[] };
-type ConcentrationKey = 'assets' | 'products' | 'suppliers' | 'costCenters';
+const primarySections = [
+  ['/dashboard/finanzas/conciliacion', 'Conciliación', 'Resolver diferencias antes del cierre'],
+  ['/dashboard/finanzas/pagos', 'Pagos', 'Revisar vencimientos y decisiones de pago'],
+  ['/dashboard/finanzas/compras', 'Compras', 'Seguir órdenes, recepciones y facturas'],
+] as const;
 
-const fetcher = async (url: string): Promise<Response> => { const response = await fetch(url, { credentials: 'include' }); const payload = await response.json().catch(() => null); if (!response.ok) throw new Error(payload?.error || 'No se pudo cargar Finanzas'); return payload; };
-const money = (value: unknown) => new Intl.NumberFormat('es-CL', { style: 'currency', currency: 'CLP', maximumFractionDigits: 0 }).format(Number(value || 0));
-const currencyMoney = (value: unknown, currency: unknown) => { const code = String(currency || 'CLP').toUpperCase(); try { return new Intl.NumberFormat('es-CL', { style: 'currency', currency: code, maximumFractionDigits: 0 }).format(Number(value || 0)); } catch { return `${code} ${new Intl.NumberFormat('es-CL').format(Number(value || 0))}`; } };
-const number = (value: unknown) => new Intl.NumberFormat('es-CL').format(Number(value || 0));
+const secondarySections = [
+  ['/dashboard/finanzas/proveedores', 'Proveedores'],
+  ['/dashboard/finanzas/activos', 'Activos'],
+  ['/dashboard/finanzas/centros', 'Centros de costos'],
+  ['/dashboard/finanzas/fuentes/maestro', 'Costos y producción'],
+  ['/dashboard/finanzas/trazabilidad', 'Trazabilidad'],
+  ['/dashboard/finanzas/reportes', 'Reportes'],
+  ['/dashboard/finanzas/fuentes', 'Información y respaldo'],
+  ['/dashboard/finanzas/documentos', 'Documentos'],
+  ['/dashboard/finanzas/calendario', 'Calendario'],
+] as const;
 
-const concentrationConfig: Record<ConcentrationKey, { label: string; labelKey: string; amountKey: string }> = {
-  assets: { label: 'Activos', labelKey: 'asset_name', amountKey: 'recognized_clp' },
-  products: { label: 'Productos', labelKey: 'product_name', amountKey: 'committed_clp' },
-  suppliers: { label: 'Proveedores', labelKey: 'supplier_name', amountKey: 'committed_clp' },
-  costCenters: { label: 'Centros de costo', labelKey: 'cost_center_code', amountKey: 'committed_clp' },
-};
-
-const agingLabels: Record<string, string> = { no_due_date: 'Sin vencimiento', current: 'Al día', overdue_1_30: '1–30 días vencido', overdue_31_60: '31–60 días vencido', overdue_61_90: '61–90 días vencido', overdue_90_plus: '90+ días vencido' };
-
-export default function FinanzasPage() {
-  const { data, error, isLoading } = useSWR<Response>('/api/finance/executive', fetcher);
-  const [activeConcentration, setActiveConcentration] = useState<ConcentrationKey>('assets');
-  const overview = data?.overview || {};
-  const operationalProcurement = data?.operationalProcurement || {};
-  const treasury = data?.treasury || [];
-  const treasuryAging = data?.treasuryAging || [];
-  const cashForecast = data?.cashForecast || [];
-  const validationPassed = String(data?.validation?.status || '').toLowerCase() === 'passed';
-  const rowsByType: Record<ConcentrationKey, Row[]> = { assets: data?.topAssets || [], products: data?.topProducts || [], suppliers: data?.topSuppliers || [], costCenters: data?.topCostCenters || [] };
-  const config = concentrationConfig[activeConcentration];
-  const rows = rowsByType[activeConcentration].slice(0, 5);
-
+export default function FinancePage() {
   return (
-    <div className="space-y-6">
-      <section className="flex flex-col gap-4 border-b pb-5 lg:flex-row lg:items-end lg:justify-between">
-        <div><p className="text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">Finanzas</p><h1 className="mt-1 text-3xl font-semibold tracking-tight">Resumen financiero</h1><p className="mt-2 max-w-2xl text-sm text-muted-foreground">Costo reconocido, compromisos y caja pagada se mantienen separados y trazables.</p></div>
-        <Link href="/dashboard/finanzas/trazabilidad" className="inline-flex h-9 w-fit items-center gap-2 rounded-md bg-primary px-3 text-sm font-medium text-primary-foreground"><FileSearch className="h-4 w-4"/>Ver trazabilidad</Link>
-      </section>
-
-      {error ? <div className="rounded-md border border-destructive/30 p-3 text-sm text-destructive">{error.message}</div> : null}
-
-      <section className="grid gap-px overflow-hidden rounded-lg border bg-border sm:grid-cols-2 xl:grid-cols-4">
-        {[
-          ['Costo reconocido', money(overview.recognized_clp)],
-          ['Compras comprometidas', money(overview.committed_clp)],
-          ['Eventos certificados', number(overview.event_count)],
-          ['Validación', validationPassed ? 'Aprobada' : 'Revisar'],
-        ].map(([label, value]) => <div key={label} className="bg-card px-5 py-4"><p className="text-xs text-muted-foreground">{label}</p><p className="mt-1 text-2xl font-semibold tracking-tight">{isLoading ? '—' : value}</p></div>)}
-      </section>
-
-      <section className="space-y-3 border-t pt-5">
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between"><div><h2 className="text-lg font-semibold">Tesorería</h2><p className="text-sm text-muted-foreground">Saldo por pagar, vencimientos y conciliación. No modifica el costo reconocido.</p></div><Link href="/dashboard/finanzas/pagos" className="text-sm font-medium text-primary hover:underline">Operar pagos</Link></div>
-        {treasury.length === 0 ? <div className="rounded-lg border px-4 py-5 text-sm text-muted-foreground">No hay cuentas por pagar aprobadas.</div> : treasury.map((row) => <div key={String(row.currency)} className="grid gap-px overflow-hidden rounded-lg border bg-border sm:grid-cols-2 xl:grid-cols-5">
-          {[
-            [`Saldo ${String(row.currency || '')}`, currencyMoney(row.outstanding_amount, row.currency)],
-            ['Vence ≤ 7 días', `${number(row.due_soon_count)} · ${currencyMoney(row.due_soon_amount, row.currency)}`],
-            ['Vencido', `${number(row.overdue_count)} · ${currencyMoney(row.overdue_amount, row.currency)}`],
-            ['Sin vencimiento', `${number(row.no_due_date_count)} · ${currencyMoney(row.no_due_date_amount, row.currency)}`],
-            ['Sin conciliar', `${number(row.unreconciled_payment_count)} · ${currencyMoney(row.unreconciled_payment_amount, row.currency)}`],
-          ].map(([label, value]) => <div key={label} className="bg-card px-4 py-4"><p className="text-xs text-muted-foreground">{label}</p><p className="mt-1 text-base font-semibold tracking-tight">{value}</p></div>)}
-        </div>)}
-        {treasuryAging.length > 0 ? <div className="overflow-hidden rounded-lg border"><div className="border-b px-4 py-3"><h3 className="text-sm font-semibold">Aging por proveedor</h3></div>{treasuryAging.slice(0, 8).map((row, index) => <div key={`${String(row.supplier_id)}-${String(row.aging_bucket)}-${index}`} className="grid gap-1 border-b px-4 py-3 last:border-b-0 sm:grid-cols-[1fr_180px_160px]"><span className="truncate text-sm font-medium">{String(row.supplier_name || 'Proveedor')}</span><span className="text-sm text-muted-foreground">{agingLabels[String(row.aging_bucket)] || String(row.aging_bucket)}</span><span className="text-sm font-semibold tabular-nums sm:text-right">{currencyMoney(row.outstanding_amount, row.currency)}</span></div>)}</div> : null}
-      </section>
-
-      <section className="space-y-3 border-t pt-5">
-        <div><h2 className="text-lg font-semibold">Forecast de caja</h2><p className="text-sm text-muted-foreground">Calendario acumulado de obligaciones con vencimiento real. Las cuentas sin fecha se mantienen fuera del forecast y visibles como excepción.</p></div>
-        {cashForecast.length === 0 ? <div className="rounded-lg border px-4 py-5 text-sm text-muted-foreground">No hay obligaciones aprobadas con saldo pendiente para proyectar.</div> : cashForecast.map((row) => <div key={`forecast-${String(row.currency)}`} className="space-y-2 rounded-lg border p-4">
-          <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between"><div><p className="text-sm font-semibold">{String(row.currency || '')}</p><p className="text-xs text-muted-foreground">{number(row.open_payables)} obligación(es) abiertas</p></div><p className="text-sm font-semibold tabular-nums">Saldo {currencyMoney(row.total_outstanding_amount, row.currency)}</p></div>
-          <div className="grid gap-px overflow-hidden rounded-md border bg-border sm:grid-cols-2 xl:grid-cols-5">
-            {[
-              ['Vencido', row.overdue_amount],
-              ['Próx. 7 días', row.due_next_7_amount],
-              ['Próx. 30 días', row.due_next_30_amount],
-              ['Próx. 60 días', row.due_next_60_amount],
-              ['Próx. 90 días', row.due_next_90_amount],
-            ].map(([label, value]) => <div key={label} className="bg-card px-3 py-3"><p className="text-xs text-muted-foreground">{label}</p><p className="mt-1 text-sm font-semibold tabular-nums">{currencyMoney(value, row.currency)}</p></div>)}
+    <div className="mx-auto w-full max-w-[1600px] space-y-6 pb-10">
+      <section className="px-1 pt-1 sm:px-0">
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+          <div>
+            <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-primary">Resumen financiero</p>
+            <h1 className="mt-1 text-2xl font-semibold tracking-tight sm:text-3xl">Administración y Finanzas</h1>
           </div>
-          {Number(row.no_due_date_amount || 0) > 0 ? <p className="text-xs text-amber-700 dark:text-amber-400">Fuera del forecast: {number(row.no_due_date_count)} obligación(es) sin vencimiento por {currencyMoney(row.no_due_date_amount, row.currency)}.</p> : null}
-          {row.next_due_date ? <p className="text-xs text-muted-foreground">Próximo vencimiento registrado: {String(row.next_due_date)}.</p> : null}
-        </div>)}
-      </section>
-
-      <section className="space-y-3 border-t pt-5">
-        <div><h2 className="text-lg font-semibold">Compras operativas</h2><p className="text-sm text-muted-foreground">La OC mantiene sólo el saldo pendiente como compromiso; la recepción aceptada pasa a costo realizado.</p></div>
-        <div className="grid gap-px overflow-hidden rounded-lg border bg-border sm:grid-cols-2 xl:grid-cols-4">
-          {[
-            ['Compromiso pendiente', money(operationalProcurement.committed_clp)],
-            ['Recepcionado', money(operationalProcurement.recognized_clp)],
-            ['Eventos sin centro de costo', number(operationalProcurement.missing_cost_center_events)],
-            ['Monto sin centro de costo', money(operationalProcurement.missing_cost_center_amount)],
-          ].map(([label, value]) => <div key={label} className="bg-card px-5 py-4"><p className="text-xs text-muted-foreground">{label}</p><p className="mt-1 text-xl font-semibold tracking-tight">{isLoading ? '—' : value}</p></div>)}
+          <p className="max-w-xl text-sm leading-6 text-muted-foreground sm:text-right">
+            Revisa compromisos, vencimientos y decisiones de pago.
+          </p>
         </div>
-        {Number(operationalProcurement.missing_cost_center_events || 0) > 0 ? <p className="text-sm text-amber-700 dark:text-amber-400">Hay compras operativas sin centro de costo. Se mantienen visibles como excepción y no se asignan automáticamente.</p> : null}
       </section>
 
-      <section className="space-y-3">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between"><div><h2 className="text-lg font-semibold">Dónde se concentra</h2><p className="text-sm text-muted-foreground">Cinco principales registros por dimensión.</p></div><div className="flex flex-wrap gap-1">{(Object.keys(concentrationConfig) as ConcentrationKey[]).map((key) => <button key={key} type="button" onClick={() => setActiveConcentration(key)} className={`rounded-md px-3 py-1.5 text-sm ${activeConcentration === key ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted hover:text-foreground'}`}>{concentrationConfig[key].label}</button>)}</div></div>
-        <div className="overflow-hidden rounded-lg border">{rows.length === 0 ? <p className="px-4 py-6 text-sm text-muted-foreground">Sin datos canónicos vinculados.</p> : rows.map((row, index) => <div key={`${String(row[config.labelKey])}-${index}`} className="grid gap-2 border-b px-4 py-3 last:border-b-0 md:grid-cols-[32px_1fr_180px] md:items-center"><span className="text-sm text-muted-foreground">{index + 1}</span><span className="truncate text-sm font-medium">{String(row[config.labelKey] || 'Sin identificar')}</span><span className="text-sm font-semibold tabular-nums md:text-right">{money(row[config.amountKey])}</span></div>)}</div>
-      </section>
+      <LaudusFinanceReconciliationQueue />
+      <SharedProjectPortfolio />
 
-      {(data?.recentEvents || []).length ? <section className="border-t pt-4"><div className="flex items-center justify-between"><div><h2 className="text-sm font-semibold">Últimos registros auditados</h2><p className="text-xs text-muted-foreground">Origen y monto conservados para revisión.</p></div><Link className="text-sm text-muted-foreground hover:text-foreground" href="/dashboard/finanzas/trazabilidad">Ver todos</Link></div></section> : null}
+      <details className="rounded-lg border bg-card">
+        <summary className="cursor-pointer px-4 py-4 text-sm font-medium">
+          Criterio de cierre
+          <span className="mt-1 block text-xs font-normal text-muted-foreground">Ver cómo MOTIL distingue confirmado, revisar, bloqueado y provisional.</span>
+        </summary>
+        <div className="border-t p-4">
+          <section aria-labelledby="finance-readiness-title" className="rounded-lg border bg-card p-4 sm:p-5">
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+              <div>
+                <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">Control de cierre</p>
+                <h2 id="finance-readiness-title" className="mt-1 text-base font-semibold">Estado de la evidencia financiera</h2>
+                <p className="mt-1 max-w-2xl text-sm leading-6 text-muted-foreground">
+                  Cada cifra debe conservar fuente, fecha de corte y estado de revisión. Un dato provisional no equivale a un cierre aprobado.
+                </p>
+              </div>
+              <Link href="/dashboard/finanzas/conciliacion" className="text-sm font-medium text-primary underline-offset-4 hover:underline">Abrir cola de conciliación</Link>
+            </div>
+            <div className="mt-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+              {[
+                ['Confirmado', 'Fuente y cálculo coinciden.', 'border-emerald-500/30 bg-emerald-500/5'],
+                ['Revisar', 'Existe una diferencia concreta.', 'border-amber-500/30 bg-amber-500/5'],
+                ['Bloqueado', 'Falta fuente, permiso o evidencia.', 'border-red-500/30 bg-red-500/5'],
+                ['Provisional', 'Dato usable con validación pendiente.', 'border-sky-500/30 bg-sky-500/5'],
+              ].map(([label, description, tone]) => (
+                <div key={label} className={`rounded-md border p-3 ${tone}`}>
+                  <p className="text-sm font-semibold">{label}</p>
+                  <p className="mt-1 text-xs leading-5 text-muted-foreground">{description}</p>
+                </div>
+              ))}
+            </div>
+          </section>
+
+
+        </div>
+      </details>
+
+      <details className="rounded-lg border bg-card">
+        <summary className="cursor-pointer px-4 py-3 text-sm font-medium">Evidencia y controles avanzados</summary>
+        <div className="space-y-4 border-t p-4">
+          <PurchaseOrderEvidence />
+          <LaudusFinanceControlCard />
+
+
+        </div>
+      </details>
+
+      <details className="rounded-lg border bg-card">
+        <summary className="cursor-pointer px-4 py-3 text-sm font-medium">Información de respaldo</summary>
+        <div className="space-y-4 border-t p-4">
+          <LaudusFinanceStatusStrip />
+          <AssetCandidateReviewSignal />
+        </div>
+      </details>
+      <section className="space-y-3" aria-label="Secciones de Finanzas">
+        <div className="flex items-end justify-between gap-3 border-t pt-5">
+          <div>
+            <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">Secciones</p>
+            <h2 className="mt-1 text-base font-semibold">Ir al detalle</h2>
+          </div>
+          <p className="hidden text-xs text-muted-foreground sm:block">Una tarea por sección</p>
+        </div>
+
+        <div className="grid gap-px overflow-hidden rounded-lg border bg-border sm:grid-cols-3">
+          {primarySections.map(([href, label, description]) => (
+            <Link key={href} href={href} className="group bg-card px-4 py-4 transition-colors hover:bg-primary/5">
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <p className="text-sm font-medium">{label}</p>
+                  <p className="mt-1 text-xs text-muted-foreground">{description}</p>
+                </div>
+                <ArrowRight className="h-4 w-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5" />
+              </div>
+            </Link>
+          ))}
+        </div>
+
+        <details className="group rounded-lg border bg-card">
+          <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3">
+            <div>
+              <p className="text-sm font-medium">Más secciones</p>
+              <p className="mt-0.5 text-xs text-muted-foreground">Reportes, fuentes, documentos y calendario</p>
+            </div>
+            <span className="text-xs text-muted-foreground group-open:hidden">Ver</span>
+            <span className="hidden text-xs text-muted-foreground group-open:inline">Ocultar</span>
+          </summary>
+          <div className="grid gap-px border-t bg-border sm:grid-cols-2 lg:grid-cols-4">
+            {secondarySections.map(([href, label]) => (
+              <Link key={href} href={href} className="bg-card px-4 py-3 text-sm font-medium transition-colors hover:bg-primary/5">
+                <span className="flex items-center justify-between gap-2">
+                  {label}
+                  <ArrowRight className="h-3.5 w-3.5 text-muted-foreground" />
+                </span>
+              </Link>
+            ))}
+          </div>
+        </details>
+      </section>
     </div>
   );
 }

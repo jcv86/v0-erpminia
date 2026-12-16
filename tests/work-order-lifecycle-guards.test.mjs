@@ -25,7 +25,7 @@ test('work timer refuses play or resume without canonical assignee', async () =>
   assert.match(sql, /p_action in \('play', 'resume'\)[\s\S]*\('completed', 'closed', 'cancelled', 'canceled'\)/i);
 });
 
-test('timer mutation requires maintenance write access while GET remains read access', async () => {
+test('timer mutation keeps mechanic execution scoped to the canonical assigned executor', async () => {
   const route = await readFile(timerRouteUrl, 'utf8');
 
   const postStart = route.indexOf('export async function POST');
@@ -33,14 +33,18 @@ test('timer mutation requires maintenance write access while GET remains read ac
   const postSection = route.slice(postStart, getStart);
   const getSection = route.slice(getStart);
 
-  assert.match(postSection, /requireModuleAccess\(request, MODULE_KEYS\.MANT_OPERACIONES, true\)/);
-  assert.match(getSection, /requireModuleAccess\(request, MODULE_KEYS\.MANT_OPERACIONES\)/);
+  assert.match(postSection, /getModuleAccessLevel/);
+  assert.match(postSection, /requireAssignedMaintenanceExecution/);
+  assert.match(postSection, /accessLevel !== 'ED' \\|\\| context\.role === 'tecnico'/);
+  assert.match(getSection, /requireAssignedMaintenanceExecution/);
 });
 
-test('legacy close endpoint delegates terminal transition to canonical RPC', async () => {
+test('legacy close endpoint reserves close to assigned executor and delegates terminal transition to canonical RPC', async () => {
   const route = await readFile(closeRouteUrl, 'utf8');
 
-  assert.match(route, /requireModuleAccess\(request, MODULE_KEYS\.MANT_OPERACIONES, true\)/);
+  assert.match(route, /requireAssignedMaintenanceExecution/);
+  assert.match(route, /if \(!executionAccess\.ok\) return executionAccess\.response/);
+  assert.doesNotMatch(route, /accessLevel !== 'ED'/);
   assert.match(route, /rpc\('close_work_order_safely'/);
   assert.doesNotMatch(route, /status:\s*['"]closed['"]/);
 });
@@ -50,4 +54,26 @@ test('generic work-order completion already delegates to canonical RPC', async (
 
   assert.match(route, /if \(body\.status === 'completed'\)/);
   assert.match(route, /rpc\('close_work_order_safely'/);
+});
+
+
+test('in-progress work orders allow text corrections but block structural replanning', async () => {
+  const route = await readFile(workOrderRouteUrl, 'utf8');
+  const detail = await readFile(new URL('../components/maintenance/work-order-detail.tsx', import.meta.url), 'utf8');
+
+  assert.match(route, /currentStatus === 'in_progress'/);
+  assert.match(route, /\['work_type', 'priority', 'scheduled_date', 'assigned_person_id', 'cost_center_id'\]/);
+  assert.match(route, /permite corregir el nombre o la descripción/);
+  assert.match(route, /\['completed', 'closed', 'cancelled', 'canceled'\]\.includes\(currentStatus\)/);
+  assert.match(detail, /La OT está en curso\. Puedes corregir el nombre o la descripción/);
+  assert.match(detail, /workOrder\.status === 'in_progress' \? \{/);
+});
+
+
+test('planner work-order detail exposes a one-click edit action', async () => {
+  const detail = await readFile(new URL('../components/maintenance/work-order-detail.tsx', import.meta.url), 'utf8');
+  assert.match(detail, /<Pencil className="mr-2 h-4 w-4" \/>Editar/);
+  assert.match(detail, /id="edit-work-order"/);
+  assert.match(detail, /setEditOpen\(true\)/);
+  assert.match(detail, /scrollIntoView\(\{ behavior: 'smooth', block: 'start' \}\)/);
 });

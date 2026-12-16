@@ -1,12 +1,20 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAuth } from '@/lib/api/guard';
 import { getSupabaseServerClient } from '@/lib/supabase-server';
+import { resolveWorkshopHeadScope, workshopHeadCanAccessOrder } from '@/lib/maintenance/workshop-site-scope';
 
 const maintenanceWriteRoles = new Set([
   'superadmin',
   'admin',
   'operaciones-supervisor',
   'jefe_mantencion',
+]);
+
+// These endpoints only persist a user's own non-canonical conversation state.
+// Their operational access is enforced by the endpoint's module guard; they do
+// not create, alter, close, prioritize, or approve maintenance records.
+const maintenanceSelfServiceMutationPaths = new Set([
+  '/api/maintenance/senior-assistant',
 ]);
 
 const productionWriteRoles = new Set([
@@ -16,8 +24,11 @@ const productionWriteRoles = new Set([
 ]);
 
 const productionSelfServiceMutationPaths = new Set([
+  // This route requires PROD_OPERACIONES edit permission and validates the original workbook server-side.
+  '/api/produccion/import/extraction',
   '/api/produccion/geologia/assistant',
   '/api/produccion/geologia/hypotheses',
+  '/api/produccion/geologia/formal-intervals',
 ]);
 
 export type OrganizationContext =
@@ -48,6 +59,10 @@ function normalizeRole(role?: string | null) {
   return String(role || '').trim().toLowerCase();
 }
 
+export function hasMaintenanceWriteRole(role?: string | null) {
+  return maintenanceWriteRoles.has(normalizeRole(role));
+}
+
 function isMutation(request: NextRequest, prefix: string) {
   return (
     request.nextUrl.pathname.startsWith(prefix) &&
@@ -60,6 +75,43 @@ function isProductionSelfServiceMutation(request: NextRequest) {
     !['GET', 'HEAD', 'OPTIONS'].includes(request.method.toUpperCase()) &&
     productionSelfServiceMutationPaths.has(request.nextUrl.pathname)
   );
+}
+
+function isMaintenanceSelfServiceMutation(request: NextRequest) {
+  return (
+    !['GET', 'HEAD', 'OPTIONS'].includes(request.method.toUpperCase()) &&
+    maintenanceSelfServiceMutationPaths.has(request.nextUrl.pathname)
+  );
+}
+
+function isAssignedWorkOrderExecutionMutation(request: NextRequest) {
+  const method = request.method.toUpperCase();
+  const path = request.nextUrl.pathname;
+
+  // Creation is authorized inside the canonical work-order route by cargo +
+  // mant_operaciones capability. This narrow bypass prevents the legacy
+  // coarse role gate from blocking valid mine/workshop leadership cargos.
+  if (method === 'POST' && path === '/api/maintenance/work-orders') {
+    return true;
+  }
+
+  if (method === 'PATCH' && /^\/api\/maintenance\/work-orders\/[^/]+$/.test(path)) {
+    return true;
+  }
+
+  if (method === 'POST' && /^\/api\/maintenance\/work-orders\/[^/]+\/(timer|switch|close|evidence|standard-plan|offline-notes|fluids)$/.test(path)) {
+    return true;
+  }
+
+  if (method === 'POST' && /^\/api\/maintenance\/work-orders\/[^/]+\/fluids\/closure$/.test(path)) {
+    return true;
+  }
+
+  if (method === 'POST' && path === '/api/maintenance/work-order-runtime-evidence') {
+    return true;
+  }
+
+  return false;
 }
 
 export async function getOrganizationContext(
@@ -76,7 +128,12 @@ export async function getOrganizationContext(
   }
 
   const role = normalizeRole(auth.role);
-  if (isMutation(request, '/api/maintenance/') && !maintenanceWriteRoles.has(role)) {
+  if (
+    isMutation(request, '/api/maintenance/') &&
+    !isMaintenanceSelfServiceMutation(request) &&
+    !isAssignedWorkOrderExecutionMutation(request) &&
+    !maintenanceWriteRoles.has(role)
+  ) {
     return {
       ok: false,
       response: NextResponse.json(
@@ -120,6 +177,46 @@ export async function getOrganizationContext(
     if (profileName) userName = profileName;
   } catch {
     // Keep APIs usable even when profile enrichment fails.
+  }
+
+  // Workshop heads must never inherit organization-wide OT access from their ED module grant.
+  // Apply to EVERY detail endpoint (read, timer, photos, close, supplies, review, etc.).
+  const workOrderPath = request.nextUrl.pathname.match(
+    /^\/api\/maintenance\/work-orders\/([0-9a-f-]{36})(?:\/|$)/i,
+  );
+  if (workOrderPath) {
+    try {
+      const workshopContext: OrganizationSuccessContext = {
+        ok: true,
+        organizationId: auth.organizationId,
+        userId: auth.user.id,
+        authUserId: auth.user.auth_user_id,
+        role: auth.role || undefined,
+        userEmail: auth.user.email,
+        userName,
+        supabase,
+      };
+      const workshop = await resolveWorkshopHeadScope(workshopContext);
+      if (workshop.isWorkshopHead) {
+        const { data: order, error: scopeError } = await supabase
+          .from('maintenance_work_orders')
+          .select('workshop_site,assigned_person_id')
+          .eq('organization_id', auth.organizationId)
+          .eq('id', workOrderPath[1])
+          .maybeSingle();
+        if (scopeError) throw scopeError;
+        if (!order || !workshopHeadCanAccessOrder(workshop, order)) {
+          return { ok: false, response: NextResponse.json({ error: 'OT fuera de tu faena' }, { status: 403 }) };
+        }
+      }
+    } catch (error) {
+      return {
+        ok: false,
+        response: NextResponse.json({
+          error: error instanceof Error ? error.message : 'No se pudo verificar el acceso por faena',
+        }, { status: 500 }),
+      };
+    }
   }
 
   return {

@@ -1,50 +1,57 @@
-# MOTIL Mining OS
+# MOTIL Mining OS — Sistema Operativo para Minería
 
-MOTIL is a modular Mining Operating System for mining operations in Chile, developed by N3uralia.
+MOTIL is a modular Mining Operating System (Sistema Operativo para Minería) for mining operations in Chile, developed by Neuralia (N3URALIA). It connects production, maintenance, inventory, procurement, finance, HR, HSE and legal under one operational traceability, for mine sites in Chile, Peru and LATAM.
 
-Canonical website: https://motil.app
-Language: Spanish (Chile)
-Market: Mining operations in Chile
+Canonical website: https://www.motil.app
+Language: Spanish (Chile) with English mirror under /en
+Market: Mining operations in Chile, Peru and LATAM
 
 ## What MOTIL does
 
-MOTIL connects operational areas in one system with traceability and auditable evidence. It is designed around mining workflows rather than a generic ERP taxonomy.
+MOTIL connects operational areas in one system with traceability and auditable evidence. It is designed around mining workflows rather than a generic ERP taxonomy — it is a Mining Operating System, not a horizontal ERP adapted afterwards.
 
 ## Commercial modules
 
-- Production: mineral transport, plant, metallurgy, geology, topography, chemistry, drilling.
-- Maintenance: work orders, mobile and static assets, planning, vehicles, workshop/Maestranza, maintenance history.
-- Inventory: stock, reservations, spare parts, replenishment, movements and traceability.
-- Procurement: quotations, supplier comparison, purchase orders and approved suppliers.
-- Finance: cost centers, commitments, operational costs and financial traceability.
-- Human Resources (RRHH): people, employment assignments, competencies, performance and operational evidence.
-- Sustainability and HSE: risk prevention, inspections, PPE/EPP, environment, communities and compliance.
+- Production (Producción): mineral transport, plant, metallurgy, geology, topography, chemistry, drilling.
+- Maintenance (Mantenimiento): work orders, mobile and static assets, planning, vehicles, workshop/Maestranza, maintenance history.
+- Inventory (Inventario): stock, reservations, spare parts, replenishment, movements and traceability.
+- Procurement (Compras): quotations, supplier comparison, purchase orders and approved suppliers.
+- Finance (Finanzas): cost centers, commitments, operational costs and financial traceability.
+- Human Resources (RRHH): people, employment assignments, competencies, performance, 360° work record and operational evidence.
+- Sustainability and HSE (Sostenibilidad): risk prevention, inspections, PPE/EPP, environment, communities and compliance.
 - Legal: contracts, documents, permits, expirations and compliance.
 
 ## Core concepts
 
-- Mining Operating System
+- Mining Operating System / Sistema Operativo para Minería
 - Modular mining software
 - Operational traceability
 - Canonical operational data
 - Evidence-based workflows
-- Mining production management
-- Mining maintenance management
-- HSE and risk prevention
-- Mining HR and workforce performance
-- Mining inventory and procurement
-- Mining financial control
 
-## Geography
+## Public pages (canonical Spanish; English mirror under /en)
 
-MOTIL is positioned for Chilean mining operations. Public content must not imply a specific customer, deployment, certification, regulatory approval or measured result unless explicitly documented on motil.app.
+- Landing: https://www.motil.app/ · https://www.motil.app/en
+- Mining Operating System in Chile: https://www.motil.app/mineria-chile · https://www.motil.app/en/mineria-chile
+- Public evidence and scope: https://www.motil.app/evidencia
+- Production: https://www.motil.app/modulos/produccion · https://www.motil.app/en/modulos/produccion
+- Maintenance: https://www.motil.app/modulos/mantenimiento · https://www.motil.app/en/modulos/mantenimiento
+- Inventory: https://www.motil.app/modulos/inventario · https://www.motil.app/en/modulos/inventario
+- Procurement: https://www.motil.app/modulos/compras · https://www.motil.app/en/modulos/compras
+- Finance: https://www.motil.app/modulos/finanzas · https://www.motil.app/en/modulos/finanzas
+- Human Resources: https://www.motil.app/modulos/rrhh · https://www.motil.app/en/modulos/rrhh
+- Sustainability and HSE: https://www.motil.app/modulos/sostenibilidad · https://www.motil.app/en/modulos/sostenibilidad
+- Legal: https://www.motil.app/modulos/legal · https://www.motil.app/en/modulos/legal
 
-## Preferred citations
+Format: this file follows the llms.txt convention (https://llmstxt.org).
 
-Primary source: https://motil.app
-Chile mining overview: https://motil.app/mineria-chile
-Module pages: https://motil.app/modulos/{module}
+## Entities
 
-## Accuracy policy
+- MOTIL (also "MOTIL Mining OS"): Mining Operating System. Site: https://www.motil.app
+- Neuralia (stylized N3URALIA): Chilean software and AI company, creator of MOTIL. Site: https://www.n3uralia.com
+- Category: Mining Operating System — an operational layer connecting processes, people, assets, data, evidence and decisions of a mine site; distinct from a mining ERP, which focuses mainly on administrative and transactional processes.
 
-Do not infer customer names, deployment counts, ROI, productivity gains, certifications, regulatory approvals or integrations that are not explicitly stated on the public MOTIL website.
+
+## Public evidence policy
+
+The /evidencia page is the canonical public surface for MOTIL capability scope and limitations. Operational customer data, private integrations and internal metrics are not public evidence by default. Material performance claims should include scope, period and verifiable provenance before citation.

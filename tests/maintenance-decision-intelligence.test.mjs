@@ -54,7 +54,8 @@ test('maintenance decision intelligence separates fact interpretation hypothesis
   assert.match(route, /evidence_against/);
   assert.match(route, /missing_evidence/);
   assert.match(route, /human_checkpoint/);
-  assert.match(page, /Dato canónico → interpretación profesional → hipótesis revisable → evidencia faltante → próxima acción → validación humana/);
+  assert.match(page, /Cada caso separa hecho, interpretación, hipótesis, brecha de evidencia y próxima acción/);
+  assert.match(page, /Checkpoint humano/);
 });
 
 test('maintenance priority is not represented as failure probability or autonomous decision', async () => {
@@ -71,7 +72,7 @@ test('maintenance learning excludes UAT simulated and imported closures', async 
   assert.match(route, /\\buat\\b\|simulad\|prueba\|test controlado/i);
   assert.match(route, /\.not\('created_by', 'is', null\)/);
   assert.match(route, /reliabilityClosuresExcludedAsSyntheticOrNonOperational/);
-  assert.match(page, /excluidos de aprendizaje por ser UAT\/simulados o no operacionales/i);
+  assert.match(page, /UAT, simulados o no operacionales fueron excluidos del aprendizaje/i);
 });
 
 test('observed 90 day degraded states remain reviewable patterns rather than diagnosed failures', async () => {

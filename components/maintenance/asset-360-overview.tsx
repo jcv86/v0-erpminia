@@ -1,24 +1,244 @@
 'use client';
 
-import Link from 'next/link';
+import { useEffect, useState } from 'react';
 import useSWR from 'swr';
-import { Activity, AlertTriangle, ArrowRight, FileText, Gauge, GitBranch, QrCode, RefreshCw, Timer, Wrench, type LucideIcon } from 'lucide-react';
-import { Badge } from '@/components/ui/badge';
+import type { Locale } from '@/lib/i18n/dictionaries';
+import { AssetCommunications } from '@/components/maintenance/asset-communications';
+import { RecoveryCommitments } from '@/components/maintenance/recovery-commitments';
+import { AssetHealthReadiness } from '@/components/maintenance/asset-health-readiness';
+import type { EquipmentRecovery } from '@/lib/maintenance/equipment-recovery';
+import type { AssetInstallationEvidence } from '@/lib/maintenance/asset-installation-evidence';
+import type { AssetDailyReports } from '@/lib/maintenance/asset-daily-reports';
+import { hasRecoveryAttention } from '@/components/maintenance/asset-360/attention-card';
+import {
+  Activity,
+  AlertTriangle,
+  Gauge,
+  RefreshCw,
+  Wrench,
+} from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { StatePanel } from '@/components/ui/state-panel';
+import {
+  number,
+} from '@/components/maintenance/asset-360/format';
+import {
+  Asset360ActionableWorkOrder,
+  Asset360AttentionCard,
+} from '@/components/maintenance/asset-360/attention-card';
+import {
+  Asset360AvailabilitySection,
+  Asset360OperationalState,
+} from '@/components/maintenance/asset-360/availability-section';
+import {
+  Asset360EconomicHistoryRow,
+  Asset360EconomicsSection,
+} from '@/components/maintenance/asset-360/economics-section';
+import {
+  Asset360HeaderMetric,
+  Asset360IdentityHeader,
+} from '@/components/maintenance/asset-360/identity-header';
+import {
+  Asset360MaintenanceSection,
+  Asset360NextPreventive,
+  Asset360Reliability,
+  Asset360RuntimeReliability,
+} from '@/components/maintenance/asset-360/maintenance-section';
+import {
+  Asset360CoverageSection,
+  Asset360FinanceReconciliation,
+  Asset360IdentityHistoryRow,
+} from '@/components/maintenance/asset-360/coverage-section';
+import { Asset360LifecycleSection } from '@/components/maintenance/asset-360/lifecycle-section';
+import {
+  Asset360MaterialsSection,
+  Asset360PartsRow,
+} from '@/components/maintenance/asset-360/materials-section';
+import {
+  Asset360AuditedIntervention,
+  Asset360HistorySection,
+  Asset360RecentEvent,
+} from '@/components/maintenance/asset-360/history-section';
+import {
+  Asset360DrillingSection,
+  Asset360DrillEconomics,
+  Asset360DrillEconomicsChange,
+  Asset360DrillingHistoryRow,
+  Asset360DrillingMaintenanceReviewRow,
+  Asset360DrillOperationalEvidence,
+} from '@/components/maintenance/asset-360/drilling-section';
+import {
+  Asset360MaintenancePlanningRow,
+  Asset360MaintenancePriority,
+  Asset360PlanningSection,
+} from '@/components/maintenance/asset-360/planning-section';
+import {
+  Asset360InterventionSection,
+  Asset360MaintenanceTaskCandidate,
+  Asset360StandardJobPlan,
+} from '@/components/maintenance/asset-360/intervention-section';
+import {
+  Asset360MeterHistoryRow,
+  Asset360RuntimeCostIntelligence,
+  Asset360RuntimeSection,
+} from '@/components/maintenance/asset-360/runtime-section';
+import {
+  Asset360CostCenterPurchaseLine,
+  Asset360ProcurementOrder,
+  Asset360PurchaseHistorySummary,
+  Asset360PurchaseSection,
+  Asset360SupplyChainRow,
+} from '@/components/maintenance/asset-360/purchase-section';
 
 type Asset360Response = {
-  asset?: { id: string; asset_code?: string | null; name?: string | null; asset_type?: string | null; category?: string | null; manufacturer?: string | null; model?: string | null; serial_number?: string | null; license_plate?: string | null; cost_center_code?: string | null; is_active?: boolean | null; validation_status?: string | null };
-  summary?: { activeWorkOrders: number; criticalOpen: number; operationalBlockers: number; readyToClose: number; pendingPlanSteps: number; overduePreventives: number };
-  runtime?: { reading_count?: number; last_reading_at?: string | null; latest_meter_hours?: number | string | null; observed_operating_hours?: number | string | null; reset_count?: number; usable_for_rate_metrics?: boolean } | null;
-  reliability?: { audited_closures?: number; recurring_cause_count?: number; max_same_cause_occurrences?: number; audited_total_cost?: number | string | null; audited_avg_cost?: number | string | null; total_downtime_hours?: number | string | null; avg_days_between_audited_interventions?: number | string | null; has_recurring_root_cause?: boolean; last_audited_closure_at?: string | null } | null;
-  runtimeReliability?: { audited_corrective_events?: number; corrective_events_with_meter?: number; valid_mtbf_intervals?: number; mtbf_operating_hours?: number | string | null; mttr_hours?: number | string | null; meter_event_coverage_percent?: number | string | null } | null;
-  nextPreventive?: { schedule_id: string; task_name?: string | null; frequency_hours?: number | string | null; due_meter?: number | string | null; effective_current_meter?: number | string | null; hour_status?: string | null; remaining_hours?: number | string | null; alert_due?: boolean; generated_work_order_id?: string | null } | null;
-  closeReadiness?: Array<{ work_order_id: string; work_order_number?: string | null; next_action?: string | null; ready_to_close?: boolean; standard_plan_steps_pending?: number | string | null }>;
+  generatedAt?: string | null;
+  unavailableSources?: string[];
+  asset?: {
+    id: string;
+    asset_code?: string | null;
+    name?: string | null;
+    asset_type?: string | null;
+    category?: string | null;
+    manufacturer?: string | null;
+    model?: string | null;
+    serial_number?: string | null;
+    license_plate?: string | null;
+    cost_center_code?: string | null;
+    cost_center_name?: string | null;
+    location?: string | null;
+    criticality?: string | null;
+    operational_status?: string | null;
+    meter_unit?: string | null;
+    mobility_class?: string | null;
+    lifecycle_state?: string | null;
+    lifecycle_reason?: string | null;
+    acquisition_date?: string | null;
+    acquisition_cost?: number | string | null;
+    expected_lifespan_years?: number | string | null;
+    baseline_mtbf_hours?: number | string | null;
+    source_file?: string | null;
+    source_sheet?: string | null;
+    source_row?: number | null;
+    imported_at?: string | null;
+    updated_at?: string | null;
+    is_active?: boolean | null;
+    validation_status?: string | null;
+    cost_center_evidence_source?: string | null;
+    location_evidence_source?: string | null;
+    location_evidence_at?: string | null;
+    criticality_evidence_source?: string | null;
+    criticality_evidence_at?: string | null;
+    operational_status_evidence_source?: string | null;
+    operational_status_evidence_at?: string | null;
+    operational_status_reason?: string | null;
+    reference_manufacturer?: string | null;
+    reference_manufacturer_evidence_source?: string | null;
+    reference_manufacturer_evidence_at?: string | null;
+    reference_family?: string | null;
+    reference_family_evidence_source?: string | null;
+    reference_family_evidence_at?: string | null;
+    license_plate_evidence_source?: string | null;
+    license_plate_evidence_at?: string | null;
+  };
+  summary?: {
+    activeWorkOrders: number;
+    criticalOpen: number;
+    operationalBlockers: number;
+    readyToClose: number;
+    pendingPlanSteps: number;
+    overduePreventives: number;
+  };
+  runtime?: {
+    reading_count?: number;
+    last_reading_at?: string | null;
+    latest_meter_hours?: number | string | null;
+    latest_meter_unit?: string | null;
+    observed_operating_hours?: number | string | null;
+    reset_count?: number;
+    usable_for_rate_metrics?: boolean;
+  } | null;
+  reliability?: Asset360Reliability;
+  runtimeReliability?: Asset360RuntimeReliability;
+  nextPreventive?: Asset360NextPreventive;
+  recentEvents?: Asset360RecentEvent[];
+  auditedInterventions?: Asset360AuditedIntervention[];
+  laborEntries?: Array<{
+    id: string;
+    work_order_id?: string | null;
+    technician_id?: string | null;
+    technician_name?: string | null;
+    hours?: number | string | null;
+    hourly_cost?: number | string | null;
+    total_cost?: number | string | null;
+    started_at?: string | null;
+    ended_at?: string | null;
+    notes?: string | null;
+    created_at?: string | null;
+  }>;
+  installedParts?: Asset360PartsRow[];
+  installationEvidence?: AssetInstallationEvidence;
+  dailyReports?: AssetDailyReports;
+  pendingParts?: Asset360PartsRow[];
+  economicHistory?: Asset360EconomicHistoryRow[];
+  drillEconomics?: Asset360DrillEconomics;
+  drillingMaintenanceReview?: Asset360DrillingMaintenanceReviewRow[];
+  drillingHistory?: Asset360DrillingHistoryRow[];
+  maintenanceTaskCandidates?: Asset360MaintenanceTaskCandidate[];
+  standardJobPlans?: Asset360StandardJobPlan[];
+  runtimeCostIntelligence?: Asset360RuntimeCostIntelligence;
+  meterHistory?: Asset360MeterHistoryRow[];
+  drillOperationalEvidence?: Asset360DrillOperationalEvidence;
+  drillEconomicsChange?: Asset360DrillEconomicsChange;
+  maintenancePriority?: Asset360MaintenancePriority;
+  financeReconciliation?: Asset360FinanceReconciliation;
+  financeProfile?: {
+    insurance?: {
+      insured_uf?: number | string | null;
+      identity_status?: string | null;
+      identity_basis?: string | null;
+      source_sheet?: string | null;
+      source_row?: number | null;
+      source_file?: string | null;
+      source_cutoff_date?: string | null;
+      canonical?: boolean;
+      authority?: string | null;
+    } | null;
+    depreciation?: {
+      net_book_value?: number | string | null;
+      updated_asset?: number | string | null;
+      total_accum_depr?: number | string | null;
+      depreciation_current?: number | string | null;
+      remaining_life_months?: number | string | null;
+      cost_center_raw?: string | null;
+      source_sheet?: string | null;
+      source_row?: number | null;
+      source_file?: string | null;
+      source_cutoff_date?: string | null;
+      canonical?: boolean;
+      authority?: string | null;
+      review_flags?: unknown[];
+    } | null;
+    depreciation_identity_pending?: boolean;
+    depreciation_conflict_count?: number;
+  };
+  identityHistory?: Asset360IdentityHistoryRow[];
+  operatingSpine?: {
+    last_work_order_at?: string | null;
+    last_drilling_date?: string | null;
+    last_cost_event_at?: string | null;
+    last_telemetry_at?: string | null;
+    evidence_domain_count?: number | string | null;
+  } | null;
+  operationalState?: Asset360OperationalState;
+  supplyChain?: Asset360SupplyChainRow[];
+  purchaseHistorySummary?: Asset360PurchaseHistorySummary;
+  costCenterPurchaseHistory?: Asset360CostCenterPurchaseLine[];
+  procurementOrders?: Asset360ProcurementOrder[];
+  maintenancePlanning?: Asset360MaintenancePlanningRow[];
+  canEdit?: boolean;
+  closeReadiness?: Asset360ActionableWorkOrder[];
+  recovery?: EquipmentRecovery;
 };
-
-type Metric = [label: string, value: string | number, icon: LucideIcon];
 
 const fetcher = async (url: string): Promise<Asset360Response> => {
   const response = await fetch(url, { credentials: 'include', cache: 'no-store' });
@@ -27,67 +247,443 @@ const fetcher = async (url: string): Promise<Asset360Response> => {
   return payload;
 };
 
-const number = (value: unknown, digits = 0) => Number(value || 0).toLocaleString('es-CL', { maximumFractionDigits: digits });
-const money = (value: unknown) => `$${Number(value || 0).toLocaleString('es-CL', { maximumFractionDigits: 0 })}`;
+export function Asset360Overview({
+  assetId,
+  scope = 'equipos',
+  locale = 'es',
+}: {
+  assetId: string;
+  scope?: 'equipos' | 'vehiculos';
+  locale?: Locale;
+}) {
+  const [origin, setOrigin] = useState('https://www.motil.app');
+  const { data, error, isLoading, mutate } = useSWR<Asset360Response>(
+    assetId ? `/api/maintenance/assets/${encodeURIComponent(assetId)}/operational-360` : null,
+    fetcher,
+    { revalidateOnFocus: false },
+  );
 
-export function Asset360Overview({ assetId, scope = 'equipos' }: { assetId: string; scope?: 'equipos' | 'vehiculos' }) {
-  const { data, error, isLoading, mutate } = useSWR<Asset360Response>(assetId ? `/api/maintenance/assets/${encodeURIComponent(assetId)}/operational-360` : null, fetcher, { revalidateOnFocus: false });
+  useEffect(() => {
+    if (typeof window !== 'undefined') setOrigin(window.location.origin);
+  }, []);
+
   const noun = scope === 'vehiculos' ? 'Vehículo' : 'Equipo';
   const basePath = `/dashboard/mantenimiento/${scope}/${encodeURIComponent(assetId)}`;
+  const qrTargetUrl = `${origin}${basePath}/ficha`;
+  const qrImageUrl = `https://api.qrserver.com/v1/create-qr-code/?size=220x220&margin=0&data=${encodeURIComponent(qrTargetUrl)}`;
 
-  if (isLoading) return <StatePanel tone="loading" title={`Preparando ${noun} 360°`} description="Reuniendo OT, preventivos, horómetro, costos auditados y confiabilidad." />;
-  if (error || !data?.asset) return <StatePanel tone="error" title={`No fue posible preparar ${noun} 360°`} description={error instanceof Error ? error.message : 'No se encontró el activo solicitado.'} actions={<Button variant="outline" onClick={() => void mutate()}><RefreshCw className="h-4 w-4" />Reintentar</Button>} />;
+  if (isLoading) {
+    return (
+      <StatePanel
+        tone="loading"
+        title={`Preparando ${noun} 360°`}
+        description="Cargando información del activo."
+      />
+    );
+  }
 
-  const summary = data.summary || { activeWorkOrders: 0, criticalOpen: 0, operationalBlockers: 0, readyToClose: 0, pendingPlanSteps: 0, overduePreventives: 0 };
+  if (error || !data?.asset) {
+    return (
+      <StatePanel
+        tone="error"
+        title={`No fue posible preparar ${noun} 360°`}
+        description={error instanceof Error ? error.message : 'No se encontró el activo solicitado.'}
+        actions={
+          <Button variant="outline" onClick={() => void mutate()}>
+            <RefreshCw className="h-4 w-4" />
+            Reintentar
+          </Button>
+        }
+      />
+    );
+  }
+
+  const asset = data.asset;
+  const recoveryFocused = hasRecoveryAttention(data.recovery);
+  const summary = data.summary || {
+    activeWorkOrders: 0,
+    criticalOpen: 0,
+    operationalBlockers: 0,
+    readyToClose: 0,
+    pendingPlanSteps: 0,
+    overduePreventives: 0,
+  };
   const runtime = data.runtime;
-  const reliability = data.reliability;
-  const rr = data.runtimeReliability;
   const nextPreventive = data.nextPreventive;
-  const mtbf = Number(rr?.valid_mtbf_intervals || 0) > 0 ? `${number(rr?.mtbf_operating_hours, 1)} h` : 'Sin base';
-  const mttr = Number(rr?.audited_corrective_events || 0) > 0 && Number(rr?.mttr_hours || 0) > 0 ? `${number(rr?.mttr_hours, 1)} h` : 'Sin base';
-  const auditedCost = Number(reliability?.audited_closures || 0) > 0 ? money(reliability?.audited_total_cost) : 'Sin base';
-  const metrics: Metric[] = [
+  const actionableWorkOrder =
+    data.closeReadiness?.find((row) => row.work_order_id && !row.ready_to_close) ||
+    data.closeReadiness?.find((row) => row.work_order_id) ||
+    null;
+
+  const defendableNextPreventiveMeter = Boolean(
+    nextPreventive?.effective_current_meter != null &&
+    !(
+      Number(nextPreventive.effective_current_meter) === 0 &&
+      String(nextPreventive.meter_evidence_source || '').toLowerCase() === 'schedule_snapshot'
+    )
+  );
+  const effectiveMeterUnit = String(
+    data.runtimeCostIntelligence?.latest_meter_unit || asset.meter_unit || 'h',
+  ).trim().toLowerCase();
+  const usesAnnualControl = ['anual', 'annual'].includes(effectiveMeterUnit);
+  const effectiveMeterLabel =
+    effectiveMeterUnit === 'km'
+      ? 'Odómetro'
+      : effectiveMeterUnit === 'h'
+        ? 'Horómetro'
+        : usesAnnualControl
+          ? 'Periodicidad'
+          : 'Medidor';
+  const meterIsScheduleReference =
+    data.runtimeCostIntelligence?.meter_evidence_source === 'schedule_snapshot' &&
+    !data.runtimeCostIntelligence?.last_reading_at;
+  const effectiveMeterDisplayLabel = meterIsScheduleReference
+    ? `${effectiveMeterLabel} de pauta`
+    : effectiveMeterLabel;
+  const effectiveMeterSuffix = effectiveMeterUnit || '';
+
+  const metrics: Asset360HeaderMetric[] = [
     ['OT activas', summary.activeWorkOrders, Wrench],
     ['Preventivos vencidos', summary.overduePreventives, AlertTriangle],
     ['Bloqueos operativos', summary.operationalBlockers, Activity],
-    ['Horómetro', runtime?.latest_meter_hours != null ? `${number(runtime.latest_meter_hours, 1)} h` : 'Sin lectura', Gauge],
-    ['MTBF real', mtbf, Timer],
-    ['Costo auditado', auditedCost, Activity],
+    [
+      effectiveMeterDisplayLabel,
+      runtime?.latest_meter_hours != null
+        ? `${number(runtime.latest_meter_hours, 1)} h`
+        : data.runtimeCostIntelligence?.latest_meter_hours != null
+          ? `${number(data.runtimeCostIntelligence.latest_meter_hours, 1)} ${effectiveMeterSuffix}`.trim()
+          : defendableNextPreventiveMeter
+            ? `${number(nextPreventive?.effective_current_meter, 1)} ${asset.meter_unit || 'h'}`.trim()
+            : usesAnnualControl
+              ? 'Anual'
+              : 'Sin lectura',
+      Gauge,
+    ],
   ];
 
-  const links = [
-    { href: `${basePath}/ficha-tecnica`, label: 'Ficha técnica', icon: Gauge },
-    { href: `${basePath}/arbol`, label: 'Árbol de fallas', icon: GitBranch },
-    { href: `${basePath}/documentos`, label: 'Documentos', icon: FileText },
-    { href: `${basePath}/qr`, label: 'Código QR', icon: QrCode },
-  ];
+  const criticalityLabel: Record<string, string> = {
+    critical: 'Crítica',
+    high: 'Alta',
+    media: 'Media',
+    medium: 'Media',
+    low: 'Baja',
+    alta: 'Alta',
+    baja: 'Baja',
+  };
+  const statusLabel: Record<string, string> = {
+    active: 'Operativo',
+    maintenance: 'En mantención',
+    inactive: 'Inactivo',
+    out_of_service: 'Fuera de servicio',
+  };
+  const displayCriticality = asset.criticality
+    ? criticalityLabel[String(asset.criticality).toLowerCase()] || asset.criticality
+    : null;
+  const displayStatus = asset.operational_status
+    ? statusLabel[String(asset.operational_status).toLowerCase()] || asset.operational_status
+    : null;
 
-  return <div className="space-y-5">
-    <Card className="shadow-none">
-      <CardHeader className="gap-4 sm:flex-row sm:items-start sm:justify-between">
-        <div>
-          <p className="text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">{noun} 360° operacional</p>
-          <CardTitle className="mt-1 text-2xl">{data.asset.asset_code || data.asset.name || noun}</CardTitle>
-          <p className="mt-1 text-sm text-muted-foreground">{[data.asset.name, data.asset.manufacturer, data.asset.model, data.asset.license_plate, data.asset.serial_number].filter(Boolean).join(' · ') || 'Identificación técnica no informada'}</p>
-        </div>
-        <div className="flex flex-wrap gap-2"><Badge variant="outline">{data.asset.is_active ? 'Activo' : 'Inactivo'}</Badge>{data.asset.validation_status ? <Badge variant="secondary">{data.asset.validation_status}</Badge> : null}</div>
-      </CardHeader>
-      <CardContent className="space-y-5">
-        <div className="grid gap-px overflow-hidden rounded-lg border bg-border sm:grid-cols-2 xl:grid-cols-6">
-          {metrics.map(([label, value, Icon]) => <div key={label} className="bg-card p-4"><div className="flex items-center justify-between gap-2 text-muted-foreground"><span className="text-xs">{label}</span><Icon className="h-4 w-4" /></div><p className="mt-2 text-lg font-semibold">{String(value)}</p></div>)}
-        </div>
+  const recentEvents = data.recentEvents || [];
+  const auditedInterventions = data.auditedInterventions || [];
+  const laborEntries = data.laborEntries || [];
+  const installedParts = data.installedParts || [];
+  const pendingParts = data.pendingParts || [];
+  const maintenancePlanning = data.maintenancePlanning || [];
+  const hasAnnualReadingConflict = maintenancePlanning.some((row) => {
+    const unit = String(row.meter_unit || '').trim().toLowerCase();
+    return ['anual', 'annual'].includes(unit) && row.current_reading != null;
+  });
+  const operationalState = data.operationalState;
+  const operatingSpine = data.operatingSpine;
+  const maintenancePriority = data.maintenancePriority;
+  const runtimeCostIntelligence = data.runtimeCostIntelligence;
+  const maintenanceTaskCandidates = data.maintenanceTaskCandidates || [];
+  const standardJobPlans = data.standardJobPlans || [];
+  const meterHistory = data.meterHistory || [];
+  const drillOperationalEvidence = data.drillOperationalEvidence;
+  const drillEconomicsChange = data.drillEconomicsChange;
+  const financeReconciliation = data.financeReconciliation;
+  const identityHistory = data.identityHistory || [];
+  const supplyChain = data.supplyChain || [];
+  const procurementOrders = data.procurementOrders || [];
+  const costCenterPurchaseHistory = data.costCenterPurchaseHistory || [];
+  const purchaseHistorySummary = data.purchaseHistorySummary;
+  const openSupplyNeedsCount = supplyChain.reduce(
+    (sum, row) => sum + Number(row.open_supply_need_count || 0),
+    0,
+  );
+  const materialShortageCount = supplyChain.reduce(
+    (sum, row) => sum + Number(row.material_shortage_count || 0),
+    0,
+  );
+  const economicHistory = data.economicHistory || [];
+  const drillingHistory = data.drillingHistory || [];
+  const drillEconomics = data.drillEconomics;
+  const drillingMaintenanceReview = data.drillingMaintenanceReview || [];
+  const recentDrillingMeters = drillingHistory.reduce(
+    (sum, row) => {
+      const value = Number(row.drilled_meters);
+      return Number.isFinite(value) && value > 0 ? sum + value : sum;
+    },
+    0,
+  );
+  const consolidatedDrillingMeters =
+    operationalState?.drilled_meters != null
+      ? Math.max(Number(operationalState.drilled_meters) || 0, 0)
+      : recentDrillingMeters;
+  const consolidatedDrillingReports =
+    operationalState?.drilling_report_count != null
+      ? Number(operationalState.drilling_report_count) || 0
+      : drillingHistory.length;
+  const latestPlan = maintenancePlanning[0] || null;
+  const acquisitionDate = asset.acquisition_date ? new Date(String(asset.acquisition_date)) : null;
+  const assetAgeYears =
+    acquisitionDate && !Number.isNaN(acquisitionDate.getTime())
+      ? Math.max((Date.now() - acquisitionDate.getTime()) / (365.25 * 24 * 60 * 60 * 1000), 0)
+      : null;
+  const expectedLifespan =
+    asset.expected_lifespan_years != null ? Number(asset.expected_lifespan_years) : null;
+  const remainingLifeYears =
+    assetAgeYears != null && expectedLifespan != null
+      ? Math.max(expectedLifespan - assetAgeYears, 0)
+      : null;
+  const operationalEvidenceDates = [
+    operatingSpine?.last_work_order_at,
+    operatingSpine?.last_drilling_date,
+    operatingSpine?.last_cost_event_at,
+    operatingSpine?.last_telemetry_at,
+  ].filter(Boolean) as string[];
+  const lastOperationalEvidenceAt = operationalEvidenceDates
+    .map((value) => ({ value, time: new Date(value).getTime() }))
+    .filter((item) => !Number.isNaN(item.time))
+    .sort((a, b) => b.time - a.time)[0]?.value || null;
+  const latestEvidence = [
+    { value: lastOperationalEvidenceAt, source: 'Operación' },
+    { value: latestPlan?.updated_at || null, source: 'Planificación' },
+    { value: runtimeCostIntelligence?.last_reading_at || null, source: effectiveMeterLabel },
+  ]
+    .filter((item): item is { value: string; source: string } => Boolean(item.value))
+    .map((item) => ({ ...item, time: new Date(item.value).getTime() }))
+    .filter((item) => !Number.isNaN(item.time))
+    .sort((a, b) => b.time - a.time)[0] || null;
 
-        <div className="grid gap-4 lg:grid-cols-3">
-          <div className="rounded-lg border p-4"><p className="text-xs font-medium text-muted-foreground">Próximo preventivo por horas</p>{nextPreventive ? <><p className="mt-2 font-medium">{nextPreventive.task_name || 'Pauta configurada'}</p><p className="mt-1 text-sm text-muted-foreground">Actual {nextPreventive.effective_current_meter == null ? 'sin lectura' : `${number(nextPreventive.effective_current_meter, 1)} h`} · vence {nextPreventive.due_meter == null ? 'sin base' : `${number(nextPreventive.due_meter, 1)} h`}</p><div className="mt-3 flex items-center gap-2"><Badge variant={nextPreventive.alert_due ? 'destructive' : 'outline'}>{nextPreventive.alert_due ? 'Vencido' : nextPreventive.hour_status || 'Pendiente'}</Badge><Button asChild variant="ghost" size="sm"><Link href="/dashboard/mantenimiento/preventivo-horas">Abrir pauta<ArrowRight className="ml-1 h-4 w-4" /></Link></Button></div></> : <p className="mt-2 text-sm text-muted-foreground">No hay pauta horaria configurada para este activo.</p>}</div>
+  const hasPurchaseEvidence = Number(purchaseHistorySummary?.purchaseLines || 0) > 0 || procurementOrders.length > 0;
+  const hasMaintenanceEvidence = auditedInterventions.length > 0 || Number(operationalState?.work_order_count || 0) > 0;
+  const hasMaterialEvidence = installedParts.length > 0 || pendingParts.length > 0 || supplyChain.length > 0 || Boolean(data.installationEvidence?.rows.length) || data.installationEvidence?.state === 'unavailable';
+  const hasProductionEvidence = drillingHistory.length > 0 || Number(operationalState?.drilling_report_count || 0) > 0;
+  const hasRuntimeEvidence =
+    meterHistory.length > 0 ||
+    Number(runtimeCostIntelligence?.reading_count || 0) > 0 ||
+    runtimeCostIntelligence?.latest_meter_hours != null ||
+    defendableNextPreventiveMeter;
+  const hasEconomicEvidence = economicHistory.length > 0 || Number(operationalState?.recognized_cost_event_count || 0) > 0;
+  const hasLifecycleEvidence = Boolean(
+    asset.acquisition_date ||
+    asset.acquisition_cost != null ||
+    expectedLifespan != null ||
+    remainingLifeYears != null ||
+    assetAgeYears != null
+  );
 
-          <div className="rounded-lg border p-4"><p className="text-xs font-medium text-muted-foreground">Confiabilidad auditada</p><div className="mt-2 grid grid-cols-2 gap-3"><div><p className="text-xs text-muted-foreground">MTTR</p><p className="font-medium">{mttr}</p></div><div><p className="text-xs text-muted-foreground">Cobertura horómetro</p><p className="font-medium">{Number(rr?.audited_corrective_events || 0) > 0 ? `${number(rr?.meter_event_coverage_percent, 0)}%` : 'Sin base'}</p></div><div><p className="text-xs text-muted-foreground">Cierres auditados</p><p className="font-medium">{Number(reliability?.audited_closures || 0)}</p></div><div><p className="text-xs text-muted-foreground">Causas recurrentes</p><p className="font-medium">{Number(reliability?.recurring_cause_count || 0)}</p></div></div><Button asChild variant="ghost" size="sm" className="mt-3 px-0"><Link href="/dashboard/mantenimiento/confiabilidad">Ver confiabilidad<ArrowRight className="ml-1 h-4 w-4" /></Link></Button></div>
+  const coverageItems = [
+    ['Identidad base', Boolean(asset.asset_code && asset.name), asset.asset_code && asset.name ? 'Disponible' : 'Incompleta'],
+    ['Centro de costo', Boolean(asset.cost_center_code), asset.cost_center_code ? 'Disponible' : 'No resuelto'],
+    ['Ubicación', Boolean(asset.location), asset.location ? 'Disponible' : 'No resuelta'],
+    ['Criticidad', Boolean(asset.criticality), asset.criticality ? 'Disponible' : 'No resuelta'],
+    ['Estado operacional', Boolean(asset.operational_status), asset.operational_status ? 'Disponible' : 'Sin estado validado'],
+    ['Plan de mantención', Boolean(maintenancePriority || latestPlan), maintenancePriority || latestPlan ? 'Disponible' : 'No registrado'],
+    [
+      usesAnnualControl ? 'Periodicidad de control' : 'Horómetro / uso',
+      usesAnnualControl || hasRuntimeEvidence,
+      hasAnnualReadingConflict
+        ? 'Anual · lectura numérica por validar'
+        : usesAnnualControl
+          ? 'Anual'
+          : hasRuntimeEvidence
+            ? 'Disponible'
+            : 'Sin lectura defendible',
+    ],
+    ['Economía / costos', hasEconomicEvidence, hasEconomicEvidence ? 'Disponible' : 'Sin movimientos'],
+    ['Compras / proveedores', hasPurchaseEvidence, hasPurchaseEvidence ? 'Disponible' : 'Sin compras enlazadas'],
+    ['OT / mantenciones', hasMaintenanceEvidence, hasMaintenanceEvidence ? 'Disponible' : 'Sin OT enlazadas'],
+    ['Materiales / repuestos', hasMaterialEvidence, hasMaterialEvidence ? 'Disponible' : 'Sin movimientos enlazados'],
+    ['Vida útil', expectedLifespan != null || asset.acquisition_date != null, expectedLifespan != null || asset.acquisition_date != null ? 'Disponible' : 'No informada'],
+    ['Producción / actividad', hasProductionEvidence || recentEvents.length > 0, hasProductionEvidence || recentEvents.length > 0 ? 'Disponible' : 'Sin actividad enlazada'],
+  ] as const;
+  const coverageAvailableCount = coverageItems.filter(([, available]) => available).length;
+  const coverageMissingCount = coverageItems.length - coverageAvailableCount;
+  const planningPriorityText = String(maintenancePriority?.priority || '');
 
-          <div className="rounded-lg border p-4"><p className="text-xs font-medium text-muted-foreground">Cierre y ejecución</p><div className="mt-2 grid grid-cols-2 gap-3"><div><p className="text-xs text-muted-foreground">Pasos pendientes</p><p className="font-medium">{summary.pendingPlanSteps}</p></div><div><p className="text-xs text-muted-foreground">Listas para cerrar</p><p className="font-medium">{summary.readyToClose}</p></div><div><p className="text-xs text-muted-foreground">Críticas abiertas</p><p className="font-medium">{summary.criticalOpen}</p></div><div><p className="text-xs text-muted-foreground">Reinicios horómetro</p><p className="font-medium">{Number(runtime?.reset_count || 0)}</p></div></div><Button asChild variant="ghost" size="sm" className="mt-3 px-0"><Link href={`/dashboard/mantenimiento/ordenes-trabajo/cierre?workOrderId=${encodeURIComponent(data.closeReadiness?.[0]?.work_order_id || '')}`}>Continuar trabajo<ArrowRight className="ml-1 h-4 w-4" /></Link></Button></div>
-        </div>
+  const lastMaintenanceAt = auditedInterventions
+    .map((row) => row.closed_at || row.workOrder?.completion_date || null)
+    .filter(Boolean)
+    .map((value) => ({ value: String(value), time: new Date(String(value)).getTime() }))
+    .filter((item) => !Number.isNaN(item.time))
+    .sort((a, b) => b.time - a.time)[0]?.value || null;
 
-        <div className="rounded-lg border bg-muted/20 p-3 text-xs text-muted-foreground">MTBF y MTTR sólo aparecen cuando existe evidencia auditada suficiente. El costo corresponde a snapshots de cierre auditado; no se mezcla con el ledger histórico importado.</div>
-        <div className="flex flex-wrap gap-2">{links.map(({ href, label, icon: Icon }) => <Button key={href} asChild variant="outline" size="sm"><Link href={href}><Icon className="h-4 w-4" />{label}</Link></Button>)}</div>
-      </CardContent>
-    </Card>
-  </div>;
+  return (
+    <div className="space-y-5">
+      <Asset360IdentityHeader
+        asset={asset}
+        assetNoun={noun}
+        basePath={basePath}
+        displayCriticality={displayCriticality}
+        displayStatus={displayStatus}
+        metrics={metrics}
+      />
+
+      <Asset360AttentionCard
+        recovery={data.recovery}
+        criticalOpen={summary.criticalOpen}
+        overduePreventives={summary.overduePreventives}
+        operationalBlockers={summary.operationalBlockers}
+        pendingPlanSteps={summary.pendingPlanSteps}
+        planningPriorityText={planningPriorityText}
+        actionableWorkOrder={actionableWorkOrder}
+        maintenancePriority={maintenancePriority}
+      />
+
+      <RecoveryCommitments key={asset.id} assetId={asset.id} />
+
+      <AssetCommunications assetId={asset.id} locale={locale} />
+
+      <AssetHealthReadiness
+        recoveryFocused={recoveryFocused}
+        assetId={asset.id}
+        operationalStatus={displayStatus}
+        operationalStatusAt={asset.operational_status_evidence_at}
+        activeWorkOrders={summary.activeWorkOrders}
+        criticalOpen={summary.criticalOpen}
+        overduePreventives={summary.overduePreventives}
+        operationalBlockers={summary.operationalBlockers}
+        latestMeter={runtime?.latest_meter_hours ?? runtimeCostIntelligence?.latest_meter_hours ?? null}
+        meterUnit={runtime?.latest_meter_unit || effectiveMeterSuffix || asset.meter_unit || 'h'}
+        lastMeterAt={runtime?.last_reading_at || runtimeCostIntelligence?.last_reading_at || null}
+        lastMaintenanceAt={lastMaintenanceAt}
+        pendingPartsCount={pendingParts.length}
+        materialShortageCount={materialShortageCount}
+        coverageAvailable={coverageAvailableCount}
+        coverageTotal={coverageItems.length}
+        latestEvidenceAt={latestEvidence?.value || null}
+        unavailableSources={data.unavailableSources || []}
+        planningAction={maintenancePriority?.recommended_action || null}
+      />
+
+      <Asset360MaintenanceSection
+        nextPreventive={nextPreventive}
+        pendingPlanSteps={summary.pendingPlanSteps}
+        readyToClose={summary.readyToClose}
+        criticalOpen={summary.criticalOpen}
+        overduePreventives={summary.overduePreventives}
+        operationalBlockers={summary.operationalBlockers}
+        runtimeResetCount={Number(runtime?.reset_count || 0)}
+        actionableWorkOrder={actionableWorkOrder}
+        reliability={data.reliability}
+        runtimeReliability={data.runtimeReliability}
+      />
+
+      <Asset360AvailabilitySection
+        operationalState={operationalState}
+        generatedAt={data.generatedAt}
+        dailyReports={data.dailyReports}
+      />
+
+      <Asset360EconomicsSection
+        economicHistory={economicHistory}
+        operationalState={operationalState}
+        lastCostEventAt={operatingSpine?.last_cost_event_at}
+        financeProfile={data.financeProfile}
+      />
+
+      <Asset360PurchaseSection
+        recoveryFocused={recoveryFocused}
+        hasPurchaseEvidence={hasPurchaseEvidence}
+        supplyChain={supplyChain}
+        procurementOrders={procurementOrders}
+        costCenterPurchaseHistory={costCenterPurchaseHistory}
+        purchaseHistorySummary={purchaseHistorySummary}
+        openSupplyNeedsCount={openSupplyNeedsCount}
+        materialShortageCount={materialShortageCount}
+        costCenterCode={asset.cost_center_code}
+      />
+
+      <Asset360InterventionSection
+        maintenanceTaskCandidates={maintenanceTaskCandidates}
+        standardJobPlans={standardJobPlans}
+      />
+
+      <Asset360RuntimeSection
+        hasRuntimeEvidence={hasRuntimeEvidence}
+        runtimeCostIntelligence={runtimeCostIntelligence}
+        meterHistory={meterHistory}
+        effectiveMeterLabel={effectiveMeterLabel}
+        effectiveMeterSuffix={effectiveMeterSuffix}
+        effectiveMeterDisplayLabel={effectiveMeterDisplayLabel}
+        meterIsScheduleReference={meterIsScheduleReference}
+      />
+
+      <Asset360PlanningSection
+        planningPriorityText={planningPriorityText}
+        maintenancePriority={maintenancePriority}
+        latestPlan={latestPlan}
+        canEdit={data.canEdit}
+        assetCode={asset.asset_code}
+        assetName={asset.name}
+      />
+
+      <Asset360DrillingSection
+        drillingHistory={drillingHistory}
+        recentDrillingMeters={recentDrillingMeters}
+        consolidatedDrillingMeters={consolidatedDrillingMeters}
+        consolidatedDrillingReports={consolidatedDrillingReports}
+        lastDrillingDate={operatingSpine?.last_drilling_date}
+        drillOperationalEvidence={drillOperationalEvidence}
+        drillEconomics={drillEconomics}
+        drillEconomicsChange={drillEconomicsChange}
+        drillingMaintenanceReview={drillingMaintenanceReview}
+      />
+
+      <Asset360HistorySection
+        auditedInterventions={auditedInterventions}
+        recentEvents={recentEvents}
+        laborEntries={laborEntries}
+      />
+
+      <Asset360MaterialsSection
+        hasMaterialEvidence={hasMaterialEvidence}
+        pendingParts={pendingParts}
+        installedParts={installedParts}
+        installationEvidence={data.installationEvidence}
+        latestPlanPartsStatus={latestPlan?.parts_status_raw}
+      />
+
+      <Asset360LifecycleSection
+        hasLifecycleEvidence={hasLifecycleEvidence}
+        assetAgeYears={assetAgeYears}
+        expectedLifespan={expectedLifespan}
+        remainingLifeYears={remainingLifeYears}
+        acquisitionDate={asset.acquisition_date}
+        acquisitionCost={asset.acquisition_cost}
+      />
+
+      <Asset360CoverageSection
+        coverageItems={coverageItems}
+        coverageAvailableCount={coverageAvailableCount}
+        coverageMissingCount={coverageMissingCount}
+        asset={asset}
+        displayCriticality={displayCriticality}
+        displayStatus={displayStatus}
+        effectiveMeterLabel={effectiveMeterLabel}
+        effectiveMeterSuffix={effectiveMeterSuffix}
+        meterHours={runtimeCostIntelligence?.latest_meter_hours}
+        meterEvidenceSource={runtimeCostIntelligence?.meter_evidence_source}
+        usesAnnualControl={usesAnnualControl}
+        hasAnnualReadingConflict={hasAnnualReadingConflict}
+        latestEvidence={latestEvidence}
+        evidenceDomainCount={operatingSpine?.evidence_domain_count}
+        financeReconciliation={financeReconciliation}
+        identityHistory={identityHistory}
+      />
+    </div>
+  );
 }

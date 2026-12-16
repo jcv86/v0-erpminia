@@ -7,6 +7,7 @@ const migrationV2 = fs.readFileSync('supabase/migrations/20260827234500_integrat
 const api = fs.readFileSync('app/api/maintenance/work-order-close-queue/route.ts', 'utf8');
 const component = fs.readFileSync('components/maintenance/progressive-work-order-close-queue.tsx', 'utf8');
 const page = fs.readFileSync('app/dashboard/mantenimiento/ordenes-trabajo/cierre/page.tsx', 'utf8');
+const dictionaries = fs.readFileSync('lib/i18n/dictionaries.ts', 'utf8');
 const schedule = fs.readFileSync('components/maintenance/maintenance-schedule.tsx', 'utf8');
 
 test('closure readiness mirrors the safe close blockers', () => {
@@ -29,27 +30,38 @@ test('closure readiness v2 adds standard plan execution without weakening blocke
   assert.match(migrationV2, /security_invoker=true/i);
 });
 
-test('closure queue API is maintenance authorized tenant scoped and reads v2', () => {
-  assert.match(api, /requireModuleAccess\(request, MODULE_KEYS\.MANT_OPERACIONES\)/);
+test('closure queue API is tenant scoped and supports assigned executor access', () => {
+  assert.match(api, /getModuleAccessLevel/);
+  assert.match(api, /profile_id', context\.userId/);
+  assert.match(api, /assigned_person_id', person\.id/);
   assert.match(api, /eq\('organization_id', context\.organizationId\)/);
   assert.match(api, /work_order_close_readiness_v2/);
 });
 
 test('progressive closure exposes one next action and requires an explicit close click', () => {
-  assert.match(component, /Siguiente acción/);
-  assert.match(component, /Guardar y continuar/);
-  assert.match(component, /Cerrar OT y congelar costo/);
   assert.match(component, /performNextAction/);
   assert.match(component, /current\.next_action === 'close_work_order'/);
-  assert.match(component, /status:\s*'completed'/);
+  assert.match(component, /\/close/);
+  assert.doesNotMatch(component, /patchCurrent\(\{ status:'completed'/);
   assert.match(component, /complete_standard_plan_step/);
   assert.match(component, /setStepObservation\(''\)/);
   assert.match(component, /searchParams\.get\('workOrderId'\)/);
-  assert.match(page, /Cierre progresivo de OT/);
+  assert.match(page, /getDictionaryForRequest\(\)/);
+  assert.match(dictionaries, /nextActionBadge: 'Siguiente acción'/);
+  assert.match(dictionaries, /saveContinue: 'Guardar y continuar'/);
+  assert.match(dictionaries, /closeFreeze: 'Cerrar OT y congelar costo'/);
 });
 
 test('scheduled maintenance hands completion to the safe progressive closure flow', () => {
   assert.match(schedule, /Completar cierre/);
   assert.match(schedule, /cierre\?workOrderId=/);
   assert.doesNotMatch(schedule, /status:\s*'completed'/);
+});
+
+
+test('requested closure flow is strictly scoped to one work order', () => {
+  assert.match(api, /request\.nextUrl\.searchParams\.get\('workOrderId'\)/);
+  assert.match(api, /readinessQuery = readinessQuery\.eq\('work_order_id', requestedWorkOrderId\)/);
+  assert.match(component, /work-order-close-queue\?workOrderId=/);
+  assert.doesNotMatch(component, /sort\(\(a, b\) => a\.work_order_id === selectedWorkOrderId/);
 });

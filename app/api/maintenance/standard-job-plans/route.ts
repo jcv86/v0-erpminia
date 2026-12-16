@@ -2,12 +2,15 @@ export const dynamic = 'force-dynamic';
 
 import { NextRequest, NextResponse } from 'next/server';
 import { getOrganizationContext } from '@/lib/api/organization-context';
+import { MODULE_KEYS, requireModuleAccess } from '@/lib/api/module-access';
 import { applyStandardJobPlanToWorkOrder } from '@/lib/maintenance/apply-standard-job-plan';
 
 const text = (value: unknown) => String(value ?? '').trim();
 const num = (value: unknown) => Number(value ?? 0);
 
 export async function GET(request: NextRequest) {
+  const access = await requireModuleAccess(request, MODULE_KEYS.MANT_OPERACIONES);
+  if (!access.authorized) return access.response;
   const context = await getOrganizationContext(request);
   if (!context.ok) return context.response;
   const canonical = context.supabase.schema('canonical');
@@ -40,6 +43,7 @@ export async function GET(request: NextRequest) {
 
     const items = (plans || []).map((plan: any) => ({
       ...plan,
+      proposal_source: plan.proposed_by ? 'human' : 'motil',
       asset: plan.canonical_asset_id ? assetMap.get(plan.canonical_asset_id) || null : null,
       steps: (steps || []).filter((row: any) => row.plan_id === plan.id),
       materials: (materials || []).filter((row: any) => row.plan_id === plan.id).map((row: any) => ({ ...row, product: productMap.get(row.canonical_product_id) || null })),
@@ -54,6 +58,7 @@ export async function GET(request: NextRequest) {
         activeApplications: (applications || []).length,
       },
       items,
+      canEdit: access.canWrite,
     });
   } catch (error) {
     return NextResponse.json({ error: error instanceof Error ? error.message : 'No se pudieron cargar los planes estándar.' }, { status: 500 });
@@ -61,6 +66,8 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
+  const access = await requireModuleAccess(request, MODULE_KEYS.MANT_OPERACIONES, true);
+  if (!access.authorized) return access.response;
   const context = await getOrganizationContext(request);
   if (!context.ok) return context.response;
   const body = await request.json().catch(() => null);
@@ -164,14 +171,25 @@ export async function POST(request: NextRequest) {
 }
 
 export async function PATCH(request: NextRequest) {
+  const access = await requireModuleAccess(request, MODULE_KEYS.MANT_OPERACIONES, true);
+  if (!access.authorized) return access.response;
   const context = await getOrganizationContext(request);
   if (!context.ok) return context.response;
   const body = await request.json().catch(() => null);
   const id = text(body?.id);
   const status = text(body?.status);
   if (!id || !['approved','rejected','inactive'].includes(status)) return NextResponse.json({ error: 'Cambio de estado inválido.' }, { status: 400 });
-  const { data: plan } = await context.supabase.from('maintenance_standard_job_plans').select('id').eq('organization_id', context.organizationId).eq('id', id).maybeSingle();
+  const { data: plan } = await context.supabase.from('maintenance_standard_job_plans').select('id,status,proposed_by').eq('organization_id', context.organizationId).eq('id', id).maybeSingle();
   if (!plan) return NextResponse.json({ error: 'Plan estándar no encontrado.' }, { status: 404 });
+  if (status === 'approved') {
+    const { count: stepCount, error: stepCountError } = await context.supabase
+      .from('maintenance_standard_job_plan_steps')
+      .select('id', { count: 'exact', head: true })
+      .eq('organization_id', context.organizationId)
+      .eq('plan_id', id);
+    if (stepCountError) return NextResponse.json({ error: 'No se pudo verificar la completitud del plan.' }, { status: 500 });
+    if (!stepCount) return NextResponse.json({ error: 'El plan aún no tiene pasos validados. Ariel debe completar el procedimiento antes de aprobar.' }, { status: 409 });
+  }
   const approved = status === 'approved';
   const { error } = await context.supabase.from('maintenance_standard_job_plans').update({ status, approved_by: approved ? context.userId : null, approved_at: approved ? new Date().toISOString() : null, updated_at: new Date().toISOString() }).eq('organization_id', context.organizationId).eq('id', id);
   if (error) return NextResponse.json({ error: 'No se pudo actualizar el plan estándar.' }, { status: 500 });

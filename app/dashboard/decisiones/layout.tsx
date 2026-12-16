@@ -1,16 +1,7 @@
-'use client';
+import { getDictionaryForRequest } from '@/lib/i18n/server';
+import { DecisionCenterShell } from '@/components/dashboard/decision-center-shell';
 
-import { usePathname } from 'next/navigation';
-import { DecisionCasesPanel } from '@/components/dashboard/decision-cases-panel';
-
-export default function DecisionCenterLayout({ children }: { children: React.ReactNode }) {
-  const pathname = usePathname();
-  const isDecisionHome = pathname === '/dashboard/decisiones' || pathname === '/dashboard/decisiones/';
-
-  return (
-    <>
-      {children}
-      {isDecisionHome ? <DecisionCasesPanel /> : null}
-    </>
-  );
+export default async function DecisionCenterLayout({ children }: { children: React.ReactNode }) {
+  const { dictionary } = await getDictionaryForRequest();
+  return <DecisionCenterShell dictionary={dictionary}>{children}</DecisionCenterShell>;
 }

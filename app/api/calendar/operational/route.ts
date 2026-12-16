@@ -2,8 +2,10 @@ export const dynamic = 'force-dynamic';
 
 import { NextRequest, NextResponse } from 'next/server';
 import { getOrganizationContext } from '@/lib/api/organization-context';
+import { getUserModuleAccess, isAdminRole, MODULE_KEYS } from '@/lib/api/module-access';
+import { getMaintenanceWorkOrderCreationCapability } from '@/lib/maintenance/work-order-create-access';
 
-type CalendarSource = 'maintenance' | 'compliance' | 'procurement';
+type CalendarSource = 'maintenance' | 'hse' | 'legal' | 'procurement' | 'finance' | 'people';
 type CalendarPriority = 'critical' | 'high' | 'medium' | 'low';
 type CalendarScope = 'active' | 'historical' | 'all';
 
@@ -25,8 +27,16 @@ type OperationalCalendarItem = {
   href: string;
   historical: boolean;
   completed_at: string | null;
+  image_urls?: string[];
+  asset_name?: string | null;
+  asset_code?: string | null;
+  asset_cost_center?: string | null;
   overdue: boolean;
   days_until: number;
+  created_by_me?: boolean;
+  actionable_for_me?: boolean;
+  action_label?: string | null;
+  action_note?: string | null;
 };
 
 const CLOSED_STATUSES = new Set([
@@ -37,6 +47,13 @@ const CLOSED_STATUSES = new Set([
   'received',
   'void',
   'voided',
+  'completada',
+  'cerrada',
+  'realizada',
+  'cancelada',
+  'reconciled',
+  'paid',
+  'pagado',
 ]);
 
 const PRIORITY_RANK: Record<CalendarPriority, number> = {
@@ -99,6 +116,10 @@ function statusLabel(value: unknown) {
     planned: 'Planificado',
     open: 'Abierto',
     in_progress: 'En curso',
+    new: 'Nuevo',
+    in_review: 'En revisión',
+    action_required: 'Acción requerida',
+    waiting_area: 'Esperando área',
     draft: 'Borrador',
     approved: 'Aprobado',
     issued: 'Emitida',
@@ -144,6 +165,15 @@ function complianceKind(value: unknown) {
   return labels[eventType] || 'Cumplimiento';
 }
 
+function complianceSource(value: unknown): CalendarSource {
+  const eventType = String(value ?? '').trim().toLowerCase();
+  return eventType === 'legal' ? 'legal' : 'hse';
+}
+
+function complianceSourceLabel(value: unknown) {
+  return complianceSource(value) === 'legal' ? 'Legal' : 'HSE';
+}
+
 function complianceHref(value: unknown) {
   const eventType = String(value ?? '').trim().toLowerCase();
   if (eventType === 'training') return '/dashboard/sostenibilidad/prevencion-riesgos/capacitaciones';
@@ -184,10 +214,12 @@ export async function GET(request: NextRequest) {
   const endDate = scope === 'historical' ? today : addDays(today, days);
 
   try {
-    const [workOrdersResult, preventiveResult, complianceResult, requestsResult, ordersResult] = await Promise.all([
+    const creationCapability = await getMaintenanceWorkOrderCreationCapability(context);
+    const canApproveMaintenance = creationCapability.accessLevel === 'ED' && ['Ariel López', 'Mauricio Astudillo'].includes(String(creationCapability.personName || ''));
+    const [workOrdersResult, preventiveResult, complianceResult, requestsResult, ordersResult, internalInspectionsResult, externalInspectionsResult, payablesResult, credentialsResult, legalCasesResult, approvalCandidatesResult] = await Promise.all([
       context.supabase
         .from('maintenance_work_orders')
-        .select('id,work_order_number,title,description,status,priority,scheduled_date,completion_date,closed_at,assigned_to_name')
+        .select('id,work_order_number,title,description,status,priority,work_type,scheduled_date,completion_date,closed_at,assigned_to_name,assigned_person_id,cost_center_id,canonical_asset_id,created_by')
         .eq('organization_id', context.organizationId)
         .not('scheduled_date', 'is', null)
         .gte('scheduled_date', startDate)
@@ -195,7 +227,7 @@ export async function GET(request: NextRequest) {
         .limit(1000),
       context.supabase
         .from('preventive_maintenance_schedules')
-        .select('id,task_name,description,next_scheduled_date,priority,enabled,generated_work_order_id')
+        .select('id,task_name,description,next_scheduled_date,priority,enabled,generated_work_order_id,canonical_asset_id,asset_id')
         .eq('organization_id', context.organizationId)
         .not('next_scheduled_date', 'is', null)
         .gte('next_scheduled_date', startDate)
@@ -226,6 +258,53 @@ export async function GET(request: NextRequest) {
         .gte('expected_delivery_date', startDate)
         .lte('expected_delivery_date', endDate)
         .limit(1000),
+      context.supabase
+        .from('inspecciones_internas')
+        .select('id,numero_inspeccion,fecha_planificada,fecha_realizada,faena,inspector,estado')
+        .eq('organization_id', context.organizationId)
+        .not('fecha_planificada', 'is', null)
+        .gte('fecha_planificada', startDate)
+        .lte('fecha_planificada', endDate)
+        .limit(500),
+      context.supabase
+        .from('inspecciones_externas')
+        .select('id,numero_inspeccion,fecha_planificada,fecha_realizada,faena,inspector,estado,empresa_externa')
+        .eq('organization_id', context.organizationId)
+        .not('fecha_planificada', 'is', null)
+        .gte('fecha_planificada', startDate)
+        .lte('fecha_planificada', endDate)
+        .limit(500),
+      context.supabase
+        .from('procurement_accounts_payable')
+        .select('id,invoice_id,supplier_id,currency,approved_amount,due_date,status')
+        .eq('organization_id', context.organizationId)
+        .not('due_date', 'is', null)
+        .gte('due_date', startDate)
+        .lte('due_date', endDate)
+        .limit(1000),
+      context.supabase
+        .from('person_credentials')
+        .select('id,person_id,credential_type,credential_name,credential_number,expires_at,status')
+        .eq('organization_id', context.organizationId)
+        .not('expires_at', 'is', null)
+        .gte('expires_at', startDate)
+        .lte('expires_at', endDate)
+        .limit(1000),
+      context.supabase
+        .from('legal_cases')
+        .select('id,source_type,source_id,title,reason,priority,operational_owner,legal_owner,due_at,status,closed_at')
+        .eq('organization_id', context.organizationId)
+        .not('due_at', 'is', null)
+        .gte('due_at', startDate)
+        .lte('due_at', endDate)
+        .limit(1000),
+      canApproveMaintenance ? context.supabase
+        .from('maintenance_work_orders')
+        .select('id,work_order_number,title,description,priority,closed_at,completion_date,assigned_to_name,canonical_asset_id')
+        .eq('organization_id', context.organizationId)
+        .eq('status', 'completed')
+        .order('closed_at', { ascending: false, nullsFirst: false })
+        .limit(100) : Promise.resolve({ data: [], error: null }),
     ]);
 
     const warnings: string[] = [];
@@ -234,18 +313,68 @@ export async function GET(request: NextRequest) {
     if (complianceResult.error) warnings.push('No se pudieron cargar los compromisos de cumplimiento.');
     if (requestsResult.error) warnings.push('No se pudieron cargar los requerimientos de compra.');
     if (ordersResult.error) warnings.push('No se pudieron cargar las entregas de órdenes de compra.');
+    if (internalInspectionsResult.error) warnings.push('No se pudieron cargar las inspecciones HSE internas.');
+    if (externalInspectionsResult.error) warnings.push('No se pudieron cargar las inspecciones HSE externas.');
+    if (payablesResult.error) warnings.push('No se pudieron cargar los vencimientos financieros.');
+    if (credentialsResult.error) warnings.push('No se pudieron cargar los vencimientos de credenciales de Personas.');
+    if (legalCasesResult.error) warnings.push('No se pudieron cargar los casos legales con plazo.');
+    if (approvalCandidatesResult.error) warnings.push('No se pudieron cargar los cierres pendientes de revisión.');
+
+    // Resolve evidence only for orders already scoped to the viewer's organization.
+    const orderIds = (workOrdersResult.data || []).map((order) => order.id);
+    const evidenceImages = new Map<string, string[]>();
+    const assetIds = Array.from(new Set((workOrdersResult.data || []).map(order => order.canonical_asset_id).filter((id): id is string => Boolean(id))));
+    const assetsById = new Map<string, { name: string | null; asset_code: string | null; cost_center_code: string | null }>();
+    if (assetIds.length) {
+      const { data: assets, error: assetError } = await context.supabase
+        .from('maintenance_canonical_assets_v1')
+        .select('id,name,asset_code,cost_center_code')
+        .eq('organization_id', context.organizationId)
+        .in('id', assetIds);
+      if (assetError) warnings.push('No se pudo cargar el contexto de activos.');
+      for (const asset of assets || []) assetsById.set(asset.id, asset);
+    }
+    if (orderIds.length) {
+      const { data: evidenceRows, error: evidenceError } = await context.supabase
+        .from('work_order_evidence_files')
+        .select('work_order_id,storage_bucket,storage_path,mime_type,captured_at')
+        .eq('organization_id', context.organizationId)
+        .in('work_order_id', orderIds)
+        .like('mime_type', 'image/%')
+        .order('captured_at', { ascending: false })
+        .limit(2000);
+      if (evidenceError) {
+        warnings.push('No se pudieron cargar las fotografías de las OT.');
+      } else {
+        const candidates = new Map<string, Array<{ bucket: string; path: string }>>();
+        for (const row of evidenceRows || []) {
+          if (!row.storage_bucket || !row.storage_path) continue;
+          const existing = candidates.get(row.work_order_id) || [];
+          if (existing.length < 20) existing.push({ bucket: row.storage_bucket, path: row.storage_path });
+          candidates.set(row.work_order_id, existing);
+        }
+        await Promise.all(Array.from(candidates, async ([orderId, images]) => {
+          const signed = await Promise.all(images.map(({ bucket, path }) =>
+            context.supabase.storage.from(bucket).createSignedUrl(path, 3600)
+          ));
+          const urls = signed.map(({ data }) => data?.signedUrl).filter((url): url is string => Boolean(url));
+          if (urls.length) evidenceImages.set(orderId, urls);
+        }));
+      }
+    }
 
     const items: OperationalCalendarItem[] = [];
 
     for (const row of workOrdersResult.data || []) {
       if (!row.scheduled_date || !includeForScope(row.status, scope)) continue;
       const historical = isHistoricalStatus(row.status);
-      const priority = normalizePriority(row.priority);
+      const isEmergency = String(row.work_type || '').toLowerCase() === 'emergency';
+      const priority = isEmergency ? 'critical' : normalizePriority(row.priority);
       items.push(buildItem({
         id: `work-order:${row.id}`,
         source: 'maintenance',
         source_label: 'Mantenimiento',
-        kind: 'Orden de trabajo',
+        kind: isEmergency ? 'OTe · Emergencia' : 'Orden de trabajo',
         date: row.scheduled_date,
         title: row.title,
         subtitle: normalizeText(row.description),
@@ -258,6 +387,22 @@ export async function GET(request: NextRequest) {
         href: `/dashboard/mantenimiento/ordenes-trabajo/${row.id}`,
         historical,
         completed_at: normalizeDate(row.completion_date || row.closed_at),
+        image_urls: evidenceImages.get(row.id) || [],
+        asset_name: row.canonical_asset_id ? assetsById.get(row.canonical_asset_id)?.name || null : null,
+        asset_code: row.canonical_asset_id ? assetsById.get(row.canonical_asset_id)?.asset_code || null : null,
+        asset_cost_center: row.canonical_asset_id ? assetsById.get(row.canonical_asset_id)?.cost_center_code || null : null,
+        created_by_me: Boolean(row.created_by && row.created_by === context.userId),
+        actionable_for_me: Boolean(row.created_by && row.created_by === context.userId),
+        action_label: row.created_by && row.created_by === context.userId
+          ? !row.assigned_person_id ? 'Asignar responsable'
+            : !row.cost_center_id ? 'Completar centro de costo'
+              : isEmergency ? 'Supervisar OTe' : 'Supervisar OT'
+          : null,
+        action_note: row.created_by && row.created_by === context.userId
+          ? !row.assigned_person_id ? 'Esta OT todavía no tiene responsable.'
+            : !row.cost_center_id ? 'Falta centro de costo antes de dejarla lista para ejecutar.'
+              : isEmergency ? 'OTe de emergencia registrada por ti.' : 'OT programada por ti.'
+          : null,
       }, today));
     }
 
@@ -279,12 +424,60 @@ export async function GET(request: NextRequest) {
           priority,
           owner: null,
           location: null,
-          href: '/dashboard/mantenimiento/planificacion',
+          href: `/dashboard/mantenimiento/ordenes-trabajo/create?${new URLSearchParams({
+            ...(row.canonical_asset_id || row.asset_id ? { assetId: String(row.canonical_asset_id || row.asset_id) } : {}),
+            title: String(row.task_name || ''),
+            scheduledDate: String(row.next_scheduled_date || ''),
+            workType: 'preventive',
+          }).toString()}`,
           historical: false,
           completed_at: null,
+          actionable_for_me: creationCapability.canCreate,
+          action_label: creationCapability.canCreate ? 'Programar OT' : null,
+          action_note: creationCapability.canCreate ? 'Plan preventivo todavía sin OT.' : null,
         }, today));
       }
     }
+
+    if (canApproveMaintenance && !approvalCandidatesResult.error) {
+      const candidateIds = (approvalCandidatesResult.data || []).map((row) => row.id);
+      const approvedIds = new Set<string>();
+      if (candidateIds.length) {
+        const { data: reviewRows, error: reviewError } = await context.supabase
+          .from('work_order_supervisor_reviews')
+          .select('work_order_id,status')
+          .eq('organization_id', context.organizationId)
+          .in('work_order_id', candidateIds);
+        if (reviewError) warnings.push('No se pudo verificar qué cierres ya fueron aprobados.');
+        for (const review of reviewRows || []) if (review.status === 'approved') approvedIds.add(review.work_order_id);
+      }
+      for (const row of approvalCandidatesResult.data || []) {
+        if (approvedIds.has(row.id)) continue;
+        const priority = normalizePriority(row.priority);
+        items.push(buildItem({
+          id: `maintenance-approval:${row.id}`,
+          source: 'maintenance',
+          source_label: 'Mantenimiento',
+          kind: 'Revisar cierre',
+          date: today,
+          title: `Revisar cierre · ${row.work_order_number || 'OT'}`,
+          subtitle: normalizeText(row.title || row.description),
+          reference: normalizeText(row.work_order_number),
+          status: 'action_required',
+          status_label: 'Revisar hoy',
+          priority,
+          owner: creationCapability.personName,
+          location: null,
+          href: `/dashboard/mantenimiento/ordenes-trabajo/${row.id}`,
+          historical: false,
+          completed_at: null,
+          actionable_for_me: true,
+          action_label: 'Revisar cierre',
+          action_note: 'La ejecución terminó y falta tu revisión.',
+        }, today));
+      }
+    }
+
 
     for (const row of complianceResult.data || []) {
       if (!row.due_date || !includeForScope(row.status, scope)) continue;
@@ -292,8 +485,8 @@ export async function GET(request: NextRequest) {
       const priority = normalizePriority(row.priority);
       items.push(buildItem({
         id: `compliance:${row.id}`,
-        source: 'compliance',
-        source_label: 'Cumplimiento',
+        source: complianceSource(row.event_type),
+        source_label: complianceSourceLabel(row.event_type),
         kind: complianceKind(row.event_type),
         date: row.due_date,
         title: row.title,
@@ -305,6 +498,172 @@ export async function GET(request: NextRequest) {
         owner: normalizeText(row.responsible_person_name),
         location: normalizeText(row.location),
         href: complianceHref(row.event_type),
+        historical,
+        completed_at: null,
+      }, today));
+    }
+
+
+    for (const row of legalCasesResult.data || []) {
+      if (!row.due_at || row.source_type === 'compliance_event' || !includeForScope(row.status, scope)) continue;
+      const historical = isHistoricalStatus(row.status);
+      items.push(buildItem({
+        id: `legal-case:${row.id}`,
+        source: 'legal',
+        source_label: 'Legal',
+        kind: row.source_type === 'contract_review'
+          ? 'Revisión contractual'
+          : row.source_type === 'contract_expiry'
+            ? 'Vencimiento contractual'
+            : 'Caso legal',
+        date: row.due_at,
+        title: row.title,
+        subtitle: normalizeText(row.reason),
+        reference: normalizeText(row.source_type),
+        status: normalizeText(row.status) || 'new',
+        status_label: statusLabel(row.status),
+        priority: normalizePriority(row.priority),
+        owner: normalizeText(row.legal_owner || row.operational_owner),
+        location: null,
+        href: '/dashboard/legal/casos',
+        historical,
+        completed_at: normalizeDate(row.closed_at),
+      }, today));
+    }
+
+
+    for (const row of internalInspectionsResult.data || []) {
+      if (!row.fecha_planificada || !includeForScope(row.estado, scope)) continue;
+      const historical = isHistoricalStatus(row.estado);
+      items.push(buildItem({
+        id: `hse-internal-inspection:${row.id}`,
+        source: 'hse',
+        source_label: 'HSE',
+        kind: 'Inspección interna',
+        date: row.fecha_planificada,
+        title: `Inspección ${row.numero_inspeccion}`,
+        subtitle: normalizeText(row.faena),
+        reference: normalizeText(row.numero_inspeccion),
+        status: normalizeText(row.estado) || 'planned',
+        status_label: statusLabel(row.estado),
+        priority: 'medium',
+        owner: normalizeText(row.inspector),
+        location: normalizeText(row.faena),
+        href: '/dashboard/sostenibilidad/prevencion-riesgos/inspecciones',
+        historical,
+        completed_at: normalizeDate(row.fecha_realizada),
+      }, today));
+    }
+
+    for (const row of externalInspectionsResult.data || []) {
+      if (!row.fecha_planificada || !includeForScope(row.estado, scope)) continue;
+      const historical = isHistoricalStatus(row.estado);
+      items.push(buildItem({
+        id: `hse-external-inspection:${row.id}`,
+        source: 'hse',
+        source_label: 'HSE',
+        kind: 'Inspección externa',
+        date: row.fecha_planificada,
+        title: `Inspección ${row.numero_inspeccion}`,
+        subtitle: normalizeText(row.empresa_externa || row.faena),
+        reference: normalizeText(row.numero_inspeccion),
+        status: normalizeText(row.estado) || 'planned',
+        status_label: statusLabel(row.estado),
+        priority: 'high',
+        owner: normalizeText(row.inspector),
+        location: normalizeText(row.faena),
+        href: '/dashboard/sostenibilidad/prevencion-riesgos/inspecciones',
+        historical,
+        completed_at: normalizeDate(row.fecha_realizada),
+      }, today));
+    }
+
+
+
+    const credentialPersonIds = Array.from(new Set((credentialsResult.data || []).map((row) => row.person_id).filter(Boolean)));
+    const { data: credentialPeople, error: credentialPeopleError } = credentialPersonIds.length
+      ? await context.supabase
+          .from('people')
+          .select('id,full_name')
+          .eq('organization_id', context.organizationId)
+          .in('id', credentialPersonIds)
+      : { data: [], error: null };
+    if (credentialPeopleError) warnings.push('No se pudieron resolver las personas de las credenciales.');
+    const credentialPersonById = new Map((credentialPeople || []).map((row) => [row.id, row.full_name]));
+
+    for (const row of credentialsResult.data || []) {
+      if (!row.expires_at || !includeForScope(row.status, scope)) continue;
+      const historical = isHistoricalStatus(row.status);
+      const daysUntil = differenceInDays(row.expires_at, today);
+      const priority: CalendarPriority = daysUntil < 0 ? 'critical' : daysUntil <= 30 ? 'high' : 'medium';
+      const personName = row.person_id ? credentialPersonById.get(row.person_id) : null;
+
+      items.push(buildItem({
+        id: `people-credential:${row.id}`,
+        source: 'people',
+        source_label: 'Personas',
+        kind: 'Vencimiento de credencial',
+        date: row.expires_at,
+        title: row.credential_name ? `Vence ${row.credential_name}` : 'Vence credencial',
+        subtitle: normalizeText(row.credential_type),
+        reference: normalizeText(row.credential_number),
+        status: normalizeText(row.status) || 'vigente',
+        status_label: statusLabel(row.status),
+        priority,
+        owner: normalizeText(personName),
+        location: null,
+        href: row.person_id ? `/dashboard/rrhh/personas/${row.person_id}` : '/dashboard/rrhh',
+        historical,
+        completed_at: null,
+      }, today));
+    }
+
+    const payableInvoiceIds = (payablesResult.data || []).map((row) => row.invoice_id).filter(Boolean);
+    const { data: payableInvoices, error: payableInvoicesError } = payableInvoiceIds.length
+      ? await context.supabase
+          .from('procurement_supplier_invoices')
+          .select('id,invoice_number,supplier_id')
+          .eq('organization_id', context.organizationId)
+          .in('id', payableInvoiceIds)
+      : { data: [], error: null };
+    if (payableInvoicesError) warnings.push('No se pudieron resolver las facturas de Tesorería.');
+
+    const payableSupplierIds = Array.from(new Set((payablesResult.data || []).map((row) => row.supplier_id).filter(Boolean)));
+    const { data: payableSuppliers, error: payableSuppliersError } = payableSupplierIds.length
+      ? await context.supabase
+          .from('canonical_suppliers_v1')
+          .select('id,legal_name,trade_name')
+          .eq('organization_id', context.organizationId)
+          .in('id', payableSupplierIds)
+      : { data: [], error: null };
+    if (payableSuppliersError) warnings.push('No se pudieron resolver los proveedores de Tesorería.');
+
+    const payableInvoiceById = new Map((payableInvoices || []).map((row) => [row.id, row]));
+    const payableSupplierById = new Map((payableSuppliers || []).map((row) => [row.id, row]));
+
+    for (const row of payablesResult.data || []) {
+      if (!row.due_date || !includeForScope(row.status, scope)) continue;
+      const historical = isHistoricalStatus(row.status);
+      const invoice = row.invoice_id ? payableInvoiceById.get(row.invoice_id) : null;
+      const supplier = row.supplier_id ? payableSupplierById.get(row.supplier_id) : null;
+      const daysUntil = differenceInDays(row.due_date, today);
+      const priority: CalendarPriority = daysUntil < 0 ? 'critical' : daysUntil <= 7 ? 'high' : 'medium';
+
+      items.push(buildItem({
+        id: `finance-payable:${row.id}`,
+        source: 'finance',
+        source_label: 'Finanzas',
+        kind: 'Vencimiento de pago',
+        date: row.due_date,
+        title: invoice?.invoice_number ? `Pagar factura ${invoice.invoice_number}` : 'Obligación por pagar',
+        subtitle: normalizeText(supplier?.trade_name || supplier?.legal_name),
+        reference: normalizeText(invoice?.invoice_number),
+        status: normalizeText(row.status) || 'pending',
+        status_label: statusLabel(row.status),
+        priority,
+        owner: null,
+        location: null,
+        href: '/dashboard/finanzas/pagos',
         historical,
         completed_at: null,
       }, today));
@@ -362,7 +721,18 @@ export async function GET(request: NextRequest) {
       }, today));
     }
 
-    items.sort((a, b) => {
+    const access = isAdminRole(context.role) ? null : (await getUserModuleAccess(context.userId)).access;
+    const allowed = (key: string) => access === null || access[key] === 'ED' || access[key] === 'LEC';
+    const allowedSources: Record<CalendarSource, boolean> = {
+      maintenance: allowed(MODULE_KEYS.MANT_OPERACIONES),
+      hse: allowed(MODULE_KEYS.HSE_TABLERO) || allowed(MODULE_KEYS.SOS_CALENDARIO),
+      legal: allowed(MODULE_KEYS.LEGAL_MODULO),
+      procurement: allowed(MODULE_KEYS.FIN_COMPRAS),
+      finance: allowed(MODULE_KEYS.FIN_FINANZAS),
+      people: allowed(MODULE_KEYS.CORE_DESEMPENO),
+    };
+    const visibleItems = items.filter(item => allowedSources[item.source]);
+    visibleItems.sort((a, b) => {
       const byDate = scope === 'historical'
         ? b.date.localeCompare(a.date)
         : a.date.localeCompare(b.date);
@@ -372,22 +742,28 @@ export async function GET(request: NextRequest) {
       return a.title.localeCompare(b.title, 'es');
     });
 
-    const activeItems = items.filter((item) => !item.historical);
+    const activeItems = visibleItems.filter((item) => !item.historical);
     const summary = {
       overdue: activeItems.filter((item) => item.days_until < 0).length,
       today: activeItems.filter((item) => item.days_until === 0).length,
       next_7_days: activeItems.filter((item) => item.days_until > 0 && item.days_until <= 7).length,
-      total: items.length,
-      historical: items.filter((item) => item.historical).length,
+      total: visibleItems.length,
+      historical: visibleItems.filter((item) => item.historical).length,
       by_source: {
-        maintenance: items.filter((item) => item.source === 'maintenance').length,
-        compliance: items.filter((item) => item.source === 'compliance').length,
+        maintenance: visibleItems.filter((item) => item.source === 'maintenance').length,
+        hse: items.filter((item) => item.source === 'hse').length,
+        legal: items.filter((item) => item.source === 'legal').length,
         procurement: items.filter((item) => item.source === 'procurement').length,
+        finance: items.filter((item) => item.source === 'finance').length,
+        people: items.filter((item) => item.source === 'people').length,
       },
     };
 
+    const { data: calendarProfile } = await context.supabase.from('profiles').select('full_name').eq('id', context.userId).eq('organization_id', context.organizationId).maybeSingle();
     return NextResponse.json({
-      data: items,
+      viewerName: calendarProfile?.full_name || null,
+      data: visibleItems,
+      allowedSources,
       summary,
       warnings,
       range: {

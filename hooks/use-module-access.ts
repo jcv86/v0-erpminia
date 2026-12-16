@@ -7,15 +7,19 @@ export type AccessLevel = 'ED' | 'LEC' | 'SR';
 export interface ModuleAccessResponse {
   isAdmin: boolean;
   hasCargo: boolean;
+  cargoId: string | null;
+  cargoName: string | null;
   role: string | null;
   access: Record<string, AccessLevel>;
+  organizationId?: string | null;
+  user?: { id?: string | null; fullName?: string | null };
 }
 
 const fetcher = async (url: string): Promise<ModuleAccessResponse> => {
   const res = await fetch(url, { credentials: 'include' });
   if (!res.ok) {
-    // Unauthenticated or error: fall back to legacy (unrestricted) behavior.
-    return { isAdmin: false, hasCargo: false, role: null, access: {} };
+    // Unauthenticated or error: deny access. Never fail open.
+    return { isAdmin: false, hasCargo: false, cargoId: null, cargoName: null, role: null, access: {} };
   }
   return res.json();
 };
@@ -39,11 +43,11 @@ export function useModuleAccess() {
   const hasCargo = data?.hasCargo ?? false;
   const access = data?.access ?? {};
 
-  // Enforcement is only active for non-admin users who have a cargo assigned.
-  // Admins and users without a cargo keep unrestricted (legacy) access.
-  const enforced = hasCargo && !isAdmin;
+  // Only verified admins bypass the module matrix. Missing cargo/access is denied.
+  const enforced = !isAdmin;
 
   const getLevel = (moduleKey: string): AccessLevel => {
+    if (!data || error) return 'SR';
     if (!enforced) return 'ED';
     return access[moduleKey] ?? 'SR';
   };
@@ -60,6 +64,11 @@ export function useModuleAccess() {
     hasCargo,
     enforced,
     role: data?.role ?? null,
+    cargoId: data?.cargoId ?? null,
+    cargoName: data?.cargoName ?? null,
+    userId: data?.user?.id ?? null,
+    fullName: data?.user?.fullName ?? null,
+    organizationId: data?.organizationId ?? null,
     access,
     getLevel,
     canView,

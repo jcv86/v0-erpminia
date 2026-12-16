@@ -2,6 +2,7 @@ export const dynamic = 'force-dynamic';
 
 import { NextRequest, NextResponse } from 'next/server';
 import { getOrganizationContext } from '@/lib/api/organization-context';
+import { MODULE_KEYS, requireModuleAccess } from '@/lib/api/module-access';
 
 type AssetRow = {
   id: string;
@@ -36,6 +37,9 @@ function mapAsset(asset: AssetRow) {
 }
 
 export async function GET(request: NextRequest) {
+  const access = await requireModuleAccess(request, MODULE_KEYS.MANT_OPERACIONES);
+  if (!access.authorized) return access.response;
+
   const context = await getOrganizationContext(request);
   if (!context.ok) return context.response;
 
@@ -49,6 +53,7 @@ export async function GET(request: NextRequest) {
       .from('canonical_assets_current')
       .select('id,asset_code,name,asset_type,location,operational_status,manufacturer,model,serial_number,criticality,mtbf_hours,acquisition_cost')
       .eq('organization_id', context.organizationId)
+      .eq('is_active', true)
       .order('criticality', { ascending: false, nullsFirst: false })
       .order('name', { ascending: true });
 
@@ -69,7 +74,9 @@ export async function GET(request: NextRequest) {
 
     const assets = Array.isArray(data) ? (data as AssetRow[]) : [];
 
-    return NextResponse.json({ assets: assets.map(mapAsset) });
+    return NextResponse.json({
+      assets: assets.map(mapAsset),
+    });
   } catch (error) {
     const message = error instanceof Error ? error.message : 'No se pudieron cargar los activos canónicos';
     return NextResponse.json({ assets: [], error: message }, { status: 500 });

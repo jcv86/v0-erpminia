@@ -5,6 +5,7 @@ import { getOrganizationContext } from '@/lib/api/organization-context';
 import { listPendingApprovalsForUser } from '@/lib/api/documents';
 import { getLegalComplianceOverview } from '@/lib/api/contracts';
 import { listInventoryStockAlerts } from '@/lib/api/inventory-stock-alerts';
+import { LEGAL_CONTRACT_SOURCE_META, LEGAL_PROGRESS_MILESTONES } from '@/lib/legal/contract-progress-source';
 
 type AlertSeverity = 'critica' | 'alta' | 'media' | 'baja' | 'info';
 type AlertType = 'documento' | 'mantenimiento' | 'inventario' | 'sostenibilidad' | 'contrato';
@@ -18,6 +19,17 @@ type AlertItem = {
   timestamp: string | null;
   actionRequired: boolean;
   actionUrl: string;
+  actionLabel?: string;
+};
+
+type PersonalOwnerTaskRow = {
+  task_key: string;
+  domain: string;
+  severity: 'critical' | 'warning' | 'info';
+  title: string;
+  evidence_summary?: string | null;
+  occurred_at?: string | null;
+  role_action?: string | null;
 };
 
 type PendingApprovalItem = {
@@ -59,7 +71,8 @@ type WorkOrderAlertRow = {
   status?: string | null;
   created_at?: string | null;
   scheduled_date?: string | null;
-  asset?: { asset_name?: string | null } | null;
+  canonical_asset_id?: string | null;
+  assetName?: string | null;
 };
 
 type OverdueNCRow = {
@@ -107,6 +120,53 @@ function daysUntil(value: string | null | undefined) {
   const parsed = new Date(value);
   if (Number.isNaN(parsed.getTime())) return null;
   return Math.max(0, Math.ceil((parsed.getTime() - Date.now()) / (1000 * 60 * 60 * 24)));
+}
+
+function sourceContractProgress(contractNumber: string) {
+  const rows = LEGAL_PROGRESS_MILESTONES.filter((item) => item.contractNumber === contractNumber);
+  const total = rows.reduce((sum, item) => sum + Number(item.totalAmount || 0), 0);
+  const executed = rows.reduce((sum, item) => sum + Number(item.executedAmount || 0), 0);
+  return {
+    detailed: rows.length > 0,
+    progressRatio: total > 0 ? executed / total : null,
+  };
+}
+
+function sourceContractDays(endDate: string | null | undefined) {
+  if (!endDate) return null;
+  const today = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Santiago',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date());
+  const base = new Date(`${today}T12:00:00Z`).getTime();
+  const target = new Date(`${endDate}T12:00:00Z`).getTime();
+  if (!Number.isFinite(base) || !Number.isFinite(target)) return null;
+  return Math.round((target - base) / 86400000);
+}
+
+function severityFromOwnerTask(severity: PersonalOwnerTaskRow['severity']): AlertSeverity {
+  if (severity === 'critical') return 'critica';
+  if (severity === 'warning') return 'alta';
+  return 'media';
+}
+
+function ownerTaskAction(taskKey: string) {
+  const [kind, rawId] = taskKey.split(':');
+  if (kind === 'work_order' && rawId) {
+    return { label: 'Resolver OT', url: `/dashboard/mantenimiento/ordenes-trabajo/${rawId}` };
+  }
+  if (kind === 'work_order_material') {
+    return { label: 'Resolver material', url: '/dashboard/mantenimiento/ordenes-trabajo' };
+  }
+  if (kind === 'maintenance_review') {
+    return { label: 'Revisar mantenimiento', url: '/dashboard/mantenimiento' };
+  }
+  if ((kind === 'incident' || kind === 'inspection' || kind === 'risk') && rawId) {
+    return { label: kind === 'incident' ? 'Investigar incidente' : kind === 'inspection' ? 'Completar inspección' : 'Revisar riesgo', url: `/dashboard/sostenibilidad/prevencion-riesgos/acciones/${kind}/${rawId}` };
+  }
+  return { label: 'Resolver alerta', url: '/dashboard' };
 }
 
 function severityFromPriority(priority: string | null | undefined): AlertSeverity {
@@ -178,6 +238,52 @@ export async function GET(request: NextRequest) {
       });
     }
 
+    const { data: currentProfile } = await context.supabase
+      .from('profiles')
+      .select('email,cargo_id')
+      .eq('id', context.userId)
+      .eq('organization_id', context.organizationId)
+      .maybeSingle();
+
+    const currentEmail = String(currentProfile?.email || '').trim().toLowerCase();
+    const isElias = currentEmail === 'eliasfernandez@lapatagua.cl';
+
+    const [{ data: currentCargo }, { data: currentPerson }] = await Promise.all([
+      currentProfile?.cargo_id
+        ? context.supabase.from('cargos').select('name').eq('id', currentProfile.cargo_id).maybeSingle()
+        : Promise.resolve({ data: null }),
+      context.supabase
+        .from('people')
+        .select('id')
+        .eq('organization_id', context.organizationId)
+        .eq('profile_id', context.userId)
+        .eq('employment_status', 'active')
+        .limit(1)
+        .maybeSingle(),
+    ]);
+    const currentCargoName = String(currentCargo?.name || '').trim().toUpperCase();
+    const currentPersonId = currentPerson?.id || null;
+    const isBodegaOwner = currentCargoName === 'JEFE BODEGA';
+    const isLegalOwner = currentCargoName === 'RESPONSABLE DE LEGAL' || isElias;
+
+    const ownerTasksSource = await querySource(
+      'Mis alertas operacionales',
+      async () => {
+        const { data, error } = await context.supabase
+          .from('operational_task_inbox_by_user_v2')
+          .select('task_key,domain,severity,title,evidence_summary,occurred_at,role_action')
+          .eq('organization_id', context.organizationId)
+          .eq('profile_id', context.userId)
+          .eq('responsibility', 'owner')
+          .eq('visible_now', true)
+          .order('priority_score', { ascending: false })
+          .limit(50);
+        if (error) throw error;
+        return (data || []) as PersonalOwnerTaskRow[];
+      },
+      [] as PersonalOwnerTaskRow[],
+    );
+
     const [pendingApprovalsSource, legalSource, workOrdersSource, stockSource, overdueNCSource, overdueCASource] =
       await Promise.all([
         querySource(
@@ -187,27 +293,49 @@ export async function GET(request: NextRequest) {
         ),
         querySource(
           'Legal y cumplimiento',
-          () => getLegalComplianceOverview(context.organizationId) as Promise<LegalComplianceOverview>,
+          () => isLegalOwner
+            ? getLegalComplianceOverview(context.organizationId) as Promise<LegalComplianceOverview>
+            : Promise.resolve({ contracts_pending_review: [], expiring_contracts: [], expiring_documents: [] } as LegalComplianceOverview),
           { contracts_pending_review: [], expiring_contracts: [], expiring_documents: [] } as LegalComplianceOverview,
         ),
         querySource(
           'Órdenes de trabajo',
           async () => {
+            if (!currentPersonId) return [] as WorkOrderAlertRow[];
             const { data, error } = await context.supabase
               .from('maintenance_work_orders')
-              .select('id, work_order_number, title, description, priority, status, created_at, scheduled_date, asset:maintenance_assets(asset_name)')
+              .select('id, work_order_number, title, description, priority, status, created_at, scheduled_date, canonical_asset_id')
               .eq('organization_id', context.organizationId)
+              .eq('assigned_person_id', currentPersonId)
               .in('status', ['open', 'in_progress'])
               .order('created_at', { ascending: false })
               .limit(20);
             if (error) throw error;
-            return (data || []) as WorkOrderAlertRow[];
+
+            const rows = (data || []) as WorkOrderAlertRow[];
+            const assetIds = Array.from(new Set(rows.map((row) => row.canonical_asset_id).filter(Boolean))) as string[];
+            if (!assetIds.length) return rows;
+
+            const assetResult = await context.supabase
+              .from('maintenance_canonical_assets_v1')
+              .select('id,name')
+              .eq('organization_id', context.organizationId)
+              .in('id', assetIds);
+            if (assetResult.error) throw assetResult.error;
+
+            const assetNames = new Map((assetResult.data || []).map((asset) => [asset.id, asset.name]));
+            return rows.map((row) => ({
+              ...row,
+              assetName: row.canonical_asset_id ? assetNames.get(row.canonical_asset_id) || null : null,
+            }));
           },
           [] as WorkOrderAlertRow[],
         ),
         querySource(
           'Inventario',
-          () => listInventoryStockAlerts({ organizationId: context.organizationId, supabase: context.supabase }),
+          () => isBodegaOwner
+            ? listInventoryStockAlerts({ organizationId: context.organizationId, supabase: context.supabase })
+            : Promise.resolve({ items: [], evaluatedItems: 0, dataSource: 'warehouse' as const }),
           { items: [], evaluatedItems: 0, dataSource: 'warehouse' as const },
         ),
         querySource(
@@ -217,6 +345,7 @@ export async function GET(request: NextRequest) {
               .from('sostenibilidad_nonconformances')
               .select('id, nc_number, title, severity, target_closure_date, status')
               .eq('organization_id', context.organizationId)
+              .eq('assigned_to', context.userId)
               .lt('target_closure_date', new Date().toLocaleDateString('en-CA'))
               .neq('status', 'cerrada')
               .limit(20);
@@ -231,6 +360,7 @@ export async function GET(request: NextRequest) {
             const { data, error } = await context.supabase
               .from('sostenibilidad_corrective_actions')
               .select('id, ca_number, action_description, scheduled_completion_date, status, nonconformance:sostenibilidad_nonconformances!inner(title, severity, organization_id)')
+              .eq('responsible_person', context.userId)
               .lt('scheduled_completion_date', new Date().toLocaleDateString('en-CA'))
               .neq('status', 'verificada')
               .limit(20);
@@ -244,9 +374,60 @@ export async function GET(request: NextRequest) {
         ),
       ]);
 
-    const sources = [pendingApprovalsSource, legalSource, workOrdersSource, stockSource, overdueNCSource, overdueCASource];
+    const sources = [ownerTasksSource, pendingApprovalsSource, legalSource, workOrdersSource, stockSource, overdueNCSource, overdueCASource];
     const unavailable = sources.filter((source) => !source.available).map((source) => source.name);
     const alerts: AlertItem[] = [];
+
+    for (const task of ownerTasksSource.data) {
+      const action = ownerTaskAction(task.task_key);
+      alerts.push({
+        id: `owner-${task.task_key}`,
+        title: task.title,
+        description: task.role_action || task.evidence_summary || 'Resolver la condición operacional indicada y registrar el resultado.',
+        severity: severityFromOwnerTask(task.severity),
+        type: task.domain === 'hse' ? 'sostenibilidad' : task.domain === 'inventory' ? 'inventario' : 'mantenimiento',
+        timestamp: sourceDate(task.occurred_at),
+        actionRequired: true,
+        actionUrl: action.url,
+        actionLabel: action.label,
+      });
+    }
+
+    if (isLegalOwner) {
+      for (const [contractNumber, sourceMeta] of Object.entries(LEGAL_CONTRACT_SOURCE_META)) {
+        if (!sourceMeta?.endDate) continue;
+
+        const progress = sourceContractProgress(contractNumber);
+        if (!progress.detailed || progress.progressRatio === null || progress.progressRatio >= 0.999) continue;
+
+        const days = sourceContractDays(sourceMeta.endDate);
+        if (days === null || days > 15) continue;
+
+        const overdue = days < 0;
+        const title = overdue
+          ? `Contrato atrasado según fecha fuente - ${contractNumber}`
+          : `Contrato próximo a fecha fuente - ${contractNumber}`;
+        const timing = overdue
+          ? `la fecha fuente venció hace ${Math.abs(days)} día${Math.abs(days) === 1 ? '' : 's'}`
+          : `faltan ${days} día${days === 1 ? '' : 's'} para la fecha fuente`;
+        const progressLabel = new Intl.NumberFormat('es-CL', {
+          style: 'percent',
+          maximumFractionDigits: 1,
+        }).format(progress.progressRatio);
+
+        alerts.push({
+          id: `elias-contract-schedule-${contractNumber}`,
+          title,
+          description: `Fecha fuente Elías: ${sourceMeta.endDate}; ${timing}; avance físico estructurado ${progressLabel}. Señal para revisión, no declaración automática de incumplimiento.`,
+          severity: overdue ? 'alta' : days <= 7 ? 'alta' : 'media',
+          type: 'contrato',
+          timestamp: sourceDate(sourceMeta.endDate),
+          actionRequired: true,
+          actionUrl: '/dashboard/legal/avances-pagos',
+          actionLabel: 'Revisar contrato',
+        });
+      }
+    }
 
     for (const approval of pendingApprovalsSource.data) {
       alerts.push({
@@ -258,6 +439,7 @@ export async function GET(request: NextRequest) {
         timestamp: sourceDate(approval.document.createdAt),
         actionRequired: true,
         actionUrl: '/dashboard/documentos',
+        actionLabel: 'Revisar documento',
       });
     }
 
@@ -271,6 +453,7 @@ export async function GET(request: NextRequest) {
         timestamp: null,
         actionRequired: true,
         actionUrl: '/dashboard/legal',
+        actionLabel: 'Revisar contrato',
       });
     }
 
@@ -286,6 +469,7 @@ export async function GET(request: NextRequest) {
         timestamp: sourceDate(contract.end_date),
         actionRequired: true,
         actionUrl: '/dashboard/legal',
+        actionLabel: 'Revisar contrato',
       });
     }
 
@@ -301,6 +485,7 @@ export async function GET(request: NextRequest) {
         timestamp: sourceDate(document.expiry_date),
         actionRequired: true,
         actionUrl: '/dashboard/legal',
+        actionLabel: 'Revisar contrato',
       });
     }
 
@@ -310,12 +495,13 @@ export async function GET(request: NextRequest) {
       alerts.push({
         id: `wo-${workOrder.id}`,
         title: `${severity === 'critica' ? 'Orden crítica' : 'Orden prioritaria'} - ${workOrder.title}`,
-        description: workOrder.description || `OT ${workOrder.work_order_number || ''} asociada a ${workOrder.asset?.asset_name || 'equipo operativo'}.`,
+        description: workOrder.description || `OT ${workOrder.work_order_number || ''} asociada a ${workOrder.assetName || 'equipo operativo'}.`,
         severity,
         type: 'mantenimiento',
         timestamp: sourceDate(workOrder.created_at || workOrder.scheduled_date),
         actionRequired: severity !== 'media' || workOrder.status === 'open',
-        actionUrl: '/dashboard/mantenimiento/ordenes-trabajo',
+        actionUrl: `/dashboard/mantenimiento/ordenes-trabajo/${workOrder.id}`,
+        actionLabel: 'Resolver OT',
       });
     }
 
@@ -332,6 +518,7 @@ export async function GET(request: NextRequest) {
         timestamp: null,
         actionRequired: true,
         actionUrl: '/dashboard/inventario',
+        actionLabel: 'Revisar stock',
       });
     }
 
@@ -347,6 +534,7 @@ export async function GET(request: NextRequest) {
         timestamp: sourceDate(nc.target_closure_date),
         actionRequired: true,
         actionUrl: '/dashboard/sostenibilidad',
+        actionLabel: 'Resolver no conformidad',
       });
     }
 
@@ -364,6 +552,7 @@ export async function GET(request: NextRequest) {
         timestamp: sourceDate(ca.scheduled_completion_date),
         actionRequired: true,
         actionUrl: '/dashboard/sostenibilidad',
+        actionLabel: 'Completar acción correctiva',
       });
     }
 

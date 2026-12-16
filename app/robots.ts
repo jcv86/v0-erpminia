@@ -1,14 +1,22 @@
 import type { MetadataRoute } from 'next';
 
-const privatePaths = ['/dashboard/', '/api/', '/auth/', '/login', '/setup/', '/portal/', '/propuesta/', '/demo/'];
+const disallow = ['/admin/', '/api/', '/auth/', '/dashboard/', '/demo/', '/login/', '/portal/'];
 
 export default function robots(): MetadataRoute.Robots {
   return {
     rules: [
-      { userAgent: '*', allow: '/', disallow: privatePaths },
-      { userAgent: ['GPTBot', 'ChatGPT-User', 'OAI-SearchBot', 'ClaudeBot', 'PerplexityBot'], allow: '/', disallow: privatePaths },
+      {
+        userAgent: 'OAI-SearchBot',
+        allow: '/',
+        disallow,
+      },
+      {
+        userAgent: '*',
+        allow: '/',
+        disallow,
+      },
     ],
-    sitemap: 'https://motil.app/sitemap.xml',
-    host: 'https://motil.app',
+    sitemap: 'https://www.motil.app/sitemap.xml',
+    host: 'https://www.motil.app',
   };
 }

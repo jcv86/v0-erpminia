@@ -48,5 +48,7 @@ test('preventive hours UI exposes real source, honest alert semantics and data-d
   assert.match(page, /Procedimientos estándar disponibles/);
   assert.match(page, /standardPlans\.approved>0/);
   assert.doesNotMatch(page, /hoy no existen planes estándar aprobados/);
-  assert.match(runtimePage, /preventivo-horas/);
+  assert.match(runtimePage, /Qué lectura falta para planificar con confianza/);
+  assert.match(runtimePage, /Qué requiere reconciliación/);
+  assert.match(runtimePage, /nunca corrige ni proyecta un horómetro automáticamente/);
 });

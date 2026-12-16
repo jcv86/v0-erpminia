@@ -8,6 +8,7 @@ import {
   ArrowLeft,
   Building2,
   CheckCircle,
+  KeyRound,
   Mail,
   Pencil,
   Plus,
@@ -38,8 +39,11 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import { EeccFormDialog, type EeccRow } from '@/components/eecc/eecc-form-dialog';
+import { EeccPortalAccessDialog } from '@/components/eecc/eecc-portal-access-dialog';
 import { EeccImportXls } from '@/components/eecc/eecc-import-xls';
 import { useModuleAccess } from '@/hooks/use-module-access';
+import { useAuth } from '@/hooks/use-auth';
+import { IAS_PORTAL_REVIEWER_EMAIL, IAS_PORTAL_RUT, normalizeRutDigits } from '@/lib/carpeta-arranque';
 
 const fetcher = async (url: string) => {
   const response = await fetch(url, { credentials: 'include' });
@@ -49,13 +53,18 @@ const fetcher = async (url: string) => {
 };
 
 export default function EeccPage() {
-  const { canEdit } = useModuleAccess();
-  const canManage = canEdit('contratos_visualizacion');
+  const { canEdit, isAdmin } = useModuleAccess();
+  const { user } = useAuth();
+  const email = String(user?.email || '').trim().toLowerCase();
+  const canManage = isAdmin || canEdit('legal_eecc') || canEdit('contratos_visualizacion') || email === 'ariellopez@lapatagua.cl';
+  const canRotateIas = email === IAS_PORTAL_REVIEWER_EMAIL && canEdit('legal_eecc');
+  const canDelete = isAdmin || canEdit('contratos_visualizacion');
 
   const [searchTerm, setSearchTerm] = useState('');
   const [formOpen, setFormOpen] = useState(false);
   const [showImport, setShowImport] = useState(false);
   const [editing, setEditing] = useState<EeccRow | null>(null);
+  const [portalTarget, setPortalTarget] = useState<EeccRow | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<EeccRow | null>(null);
   const [deleting, setDeleting] = useState(false);
 
@@ -259,14 +268,20 @@ export default function EeccPage() {
                             >
                               <Pencil className="h-4 w-4" />
                             </Button>
-                            <Button
+                            {item.is_active && item.rut && (isAdmin || (canRotateIas && normalizeRutDigits(item.rut) === IAS_PORTAL_RUT)) && (
+                              <Button variant="ghost" size="sm" title={isAdmin ? 'Acceso al portal' : 'Cambiar clave'} onClick={() => setPortalTarget(item)}>
+                                <KeyRound className="mr-1 h-4 w-4" />
+                                {isAdmin ? 'Acceso al portal' : 'Cambiar clave'}
+                              </Button>
+                            )}
+                            {canDelete ? <Button
                               variant="ghost"
                               size="sm"
                               title="Eliminar"
                               onClick={() => setDeleteTarget(item)}
                             >
                               <Trash2 className="h-4 w-4 text-destructive" />
-                            </Button>
+                            </Button> : null}
                           </div>
                         </TableCell>
                       )}
@@ -285,6 +300,8 @@ export default function EeccPage() {
         eecc={editing}
         onSaved={() => mutate()}
       />
+
+      {portalTarget && <EeccPortalAccessDialog company={portalTarget} onClose={() => setPortalTarget(null)} />}
 
       <AlertDialog open={Boolean(deleteTarget)} onOpenChange={(open) => !open && setDeleteTarget(null)}>
         <AlertDialogContent>

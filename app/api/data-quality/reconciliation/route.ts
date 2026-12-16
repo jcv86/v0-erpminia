@@ -6,7 +6,7 @@ import { resolveDataHealthAccess } from '@/lib/intelligence/data-health-access';
 
 type Issue = {
   issue_key: string;
-  entity_type: 'product' | 'supplier' | 'asset' | 'person' | 'inventory' | 'work_order';
+  entity_type: 'product' | 'supplier' | 'asset' | 'person' | 'inventory' | 'work_order' | 'purchase_order' | 'invoice' | 'cost_center' | 'warehouse' | 'external_source';
   entity_id: string | null;
   issue_type: string;
   field_name: string | null;
@@ -19,6 +19,26 @@ type Issue = {
 function text(value: unknown) { return String(value ?? '').trim(); }
 function norm(value: unknown) { return text(value).toLocaleLowerCase('es-CL').replace(/\s+/g, ' '); }
 function addIssue(list: Issue[], issue: Issue) { list.push(issue); }
+
+function externalEntityType(value: unknown): Issue['entity_type'] {
+  const type = norm(value);
+  if (type === 'product') return 'product';
+  if (type === 'supplier') return 'supplier';
+  if (type === 'warehouse' || type === 'stock') return type === 'stock' ? 'inventory' : 'warehouse';
+  if (type === 'purchase_order' || type === 'purchase_order_line') return 'purchase_order';
+  if (type === 'supplier_invoice' || type === 'supplier_invoice_line' || type === 'dte') return 'invoice';
+  if (type === 'cost_center') return 'cost_center';
+  if (type === 'fixed_asset') return 'asset';
+  return 'external_source';
+}
+
+function externalHref(entityType: Issue['entity_type']) {
+  if (entityType === 'product' || entityType === 'inventory' || entityType === 'warehouse') return '/dashboard/bodega';
+  if (entityType === 'supplier' || entityType === 'purchase_order' || entityType === 'invoice') return '/dashboard/compras';
+  if (entityType === 'cost_center') return '/dashboard/finanzas/centros';
+  if (entityType === 'asset') return '/dashboard/mantenimiento/equipos';
+  return '/dashboard/calidad-datos';
+}
 
 async function fetchAll(queryFactory: (from: number, to: number) => any) {
   const rows: any[] = [];
@@ -87,6 +107,174 @@ export async function GET(request: NextRequest) {
     ]);
 
     const issues: Issue[] = [];
+
+    try {
+      const externalRows = await fetchAll((from, to) => context.supabase
+        .schema('integration')
+        .from('reconciliation_items')
+        .select('id,source_id,raw_record_id,entity_type,external_id,canonical_id,resolution_status,resolution_method,confidence,conflict_reasons,created_at,updated_at')
+        .eq('organization_id', context.organizationId)
+        .in('resolution_status', ['pending', 'conflict', 'new_candidate'])
+        .range(from, to));
+
+      const productCandidateIds = [...new Set(
+        externalRows
+          .filter((row) => norm(row.entity_type) === 'product' && norm(row.resolution_status) === 'new_candidate')
+          .map((row) => text(row.external_id))
+          .filter(Boolean),
+      )];
+
+      const productCandidateMap = new Map<string, any>();
+      const productPositionMap = new Map<string, any[]>();
+
+      if (productCandidateIds.length) {
+        const [candidateProducts, candidateStock, warehouseRows] = await Promise.all([
+          fetchAll((from, to) => context.supabase
+            .schema('integration')
+            .from('laudus_products')
+            .select('external_id,sku,description,unit_of_measure')
+            .eq('organization_id', context.organizationId)
+            .in('external_id', productCandidateIds)
+            .range(from, to)),
+          fetchAll((from, to) => context.supabase
+            .schema('integration')
+            .from('laudus_product_stock')
+            .select('product_external_id,warehouse_external_id,lot,stock,source_date_to,synced_at')
+            .eq('organization_id', context.organizationId)
+            .in('product_external_id', productCandidateIds)
+            .range(from, to)),
+          fetchAll((from, to) => context.supabase
+            .schema('integration')
+            .from('laudus_warehouses')
+            .select('external_id,name')
+            .eq('organization_id', context.organizationId)
+            .range(from, to)),
+        ]);
+
+        for (const row of candidateProducts) productCandidateMap.set(text(row.external_id), row);
+
+        const warehouseNames = new Map(warehouseRows.map((row) => [text(row.external_id), text(row.name)]));
+        const latestPositions = new Map<string, any>();
+        for (const row of candidateStock) {
+          const productId = text(row.product_external_id);
+          const warehouseId = text(row.warehouse_external_id);
+          if (!productId || !warehouseId) continue;
+          const key = `${productId}:${warehouseId}:${text(row.lot)}`;
+          const current = latestPositions.get(key);
+          const currentAt = Date.parse(text(current?.source_date_to || current?.synced_at)) || 0;
+          const nextAt = Date.parse(text(row.source_date_to || row.synced_at)) || 0;
+          if (!current || nextAt >= currentAt) latestPositions.set(key, row);
+        }
+
+        const warehouseTotals = new Map<string, { productId: string; warehouseCode: string; stock: number }>();
+        for (const row of latestPositions.values()) {
+          const productId = text(row.product_external_id);
+          const warehouseCode = text(row.warehouse_external_id);
+          if (!productId || !warehouseCode) continue;
+          const key = `${productId}:${warehouseCode}`;
+          const current = warehouseTotals.get(key);
+          warehouseTotals.set(key, {
+            productId,
+            warehouseCode,
+            stock: Number(current?.stock || 0) + Number(row.stock || 0),
+          });
+        }
+
+        for (const row of warehouseTotals.values()) {
+          const positions = productPositionMap.get(row.productId) || [];
+          positions.push({
+            warehouseCode: row.warehouseCode,
+            warehouseName: warehouseNames.get(row.warehouseCode) || '',
+            stock: row.stock,
+          });
+          productPositionMap.set(row.productId, positions);
+        }
+
+        for (const positions of productPositionMap.values()) {
+          positions.sort((a, b) => a.warehouseCode.localeCompare(b.warehouseCode, 'es-CL'));
+        }
+      }
+
+      for (const row of externalRows) {
+        const entityType = externalEntityType(row.entity_type);
+        const conflictReasons = Array.isArray(row.conflict_reasons)
+          ? row.conflict_reasons.map((item: unknown) => text(item)).filter(Boolean)
+          : [];
+        const resolutionStatus = norm(row.resolution_status);
+        const severity: Issue['severity'] = resolutionStatus === 'conflict' ? 'critical' : 'warning';
+        const externalId = text(row.external_id);
+        const candidate = entityType === 'product' && resolutionStatus === 'new_candidate'
+          ? productCandidateMap.get(externalId)
+          : null;
+        const positions = candidate ? (productPositionMap.get(externalId) || []) : [];
+        const candidateLabel = candidate
+          ? [text(candidate.sku), text(candidate.description)].filter(Boolean).join(' · ')
+          : '';
+        const label = candidateLabel
+          ? `Laudus producto · ${candidateLabel}`
+          : `${text(row.entity_type) || 'Fuente externa'} · ${externalId || 'Sin ID externo'}`;
+        const reason = conflictReasons.length
+          ? conflictReasons.join(' · ')
+          : resolutionStatus === 'new_candidate'
+            ? 'Registro externo sin correspondencia canónica.'
+            : 'Registro externo pendiente de conciliación.';
+        const unit = text(candidate?.unit_of_measure);
+        const stockContext = positions.length
+          ? ` Posiciones Laudus más recientes por bodega: ${positions.map((position) => {
+              const warehouse = [position.warehouseCode, position.warehouseName].filter(Boolean).join(' · ');
+              return `${warehouse || 'Bodega sin identificar'}: ${position.stock.toLocaleString('es-CL')}${unit ? ' ' + unit : ''}`;
+            }).join(' · ')}.`
+          : '';
+
+        addIssue(issues, {
+          issue_key: `external:${row.id}`,
+          entity_type: entityType,
+          entity_id: null,
+          issue_type: resolutionStatus === 'conflict' ? 'source_conflict' : resolutionStatus === 'new_candidate' ? 'new_external_candidate' : 'external_reconciliation',
+          field_name: null,
+          severity,
+          label,
+          detail: `${reason}${stockContext} La evidencia externa no modifica ni crea el maestro automáticamente.`,
+          href: externalHref(entityType),
+        });
+      }
+    } catch {
+      // External integration intake is optional until its migration is deployed.
+    }
+
+    try {
+      const warehouseRows = await fetchAll((from, to) => context.supabase
+        .schema('integration')
+        .from('laudus_warehouses')
+        .select('id,external_id,name,address,county,city,state,motil_warehouse_id,reconciliation_status,source_payload')
+        .eq('organization_id', context.organizationId)
+        .in('reconciliation_status', ['new_candidate', 'conflict'])
+        .range(from, to));
+
+      for (const row of warehouseRows) {
+        const proposedName = text(row.source_payload?.warehouse_candidate_proposed_match_name);
+        const proposedCode = text(row.source_payload?.warehouse_candidate_proposed_match_code);
+        const candidate = proposedName
+          ? ` Posible correspondencia: ${proposedCode ? proposedCode + ' · ' : ''}${proposedName}.`
+          : '';
+        const location = [row.address, row.county, row.city, row.state].map(text).filter(Boolean).join(' · ');
+
+        addIssue(issues, {
+          issue_key: `laudus_warehouse:${text(row.external_id) || row.id}`,
+          entity_type: 'warehouse',
+          entity_id: row.motil_warehouse_id || null,
+          issue_type: norm(row.reconciliation_status) === 'conflict' ? 'source_conflict' : 'new_external_candidate',
+          field_name: null,
+          severity: norm(row.reconciliation_status) === 'conflict' ? 'critical' : 'warning',
+          label: `Laudus bodega ${text(row.external_id) || 'sin código'} · ${text(row.name) || 'Sin nombre'}`,
+          detail: `Bodega física Laudus pendiente de revisión humana.${location ? ' ' + location + '.' : ''}${candidate} No se crea, fusiona ni enlaza automáticamente.`,
+          href: '/dashboard/bodega',
+        });
+      }
+    } catch {
+      // Warehouse staging is optional until Laudus warehouse intake exists.
+    }
+
     const productIds = new Set(products.map((row) => row.id));
     const assetIds = new Set(assets.map((row) => row.id));
     const peopleIds = new Set(people.map((row) => row.id));
@@ -161,6 +349,11 @@ export async function GET(request: NextRequest) {
         person: open.filter((row: any) => row.entity_type === 'person').length,
         inventory: open.filter((row: any) => row.entity_type === 'inventory').length,
         work_order: open.filter((row: any) => row.entity_type === 'work_order').length,
+        purchase_order: open.filter((row: any) => row.entity_type === 'purchase_order').length,
+        invoice: open.filter((row: any) => row.entity_type === 'invoice').length,
+        cost_center: open.filter((row: any) => row.entity_type === 'cost_center').length,
+        warehouse: open.filter((row: any) => row.entity_type === 'warehouse').length,
+        external_source: open.filter((row: any) => row.entity_type === 'external_source').length,
       },
     };
 
@@ -176,4 +369,67 @@ export async function GET(request: NextRequest) {
     const message = error instanceof Error ? error.message : 'No se pudo construir la conciliación de datos';
     return NextResponse.json({ error: message }, { status: 500 });
   }
+}
+
+
+export async function PATCH(request: NextRequest) {
+  const access = await resolveDataHealthAccess(request);
+  if (!access.ok) return access.response;
+  if (!access.admin) {
+    return NextResponse.json({ error: 'La revisión transversal requiere permisos de administración.' }, { status: 403 });
+  }
+
+  const context = await getOrganizationContext(request);
+  if (!context.ok) return context.response;
+
+  const body = await request.json().catch(() => null);
+  const issueKey = text(body?.issueKey);
+  const entityType = text(body?.entityType);
+  const entityId = text(body?.entityId) || null;
+  const issueType = text(body?.issueType);
+  const fieldName = text(body?.fieldName) || null;
+  const status = text(body?.status);
+  const resolutionNote = text(body?.resolutionNote);
+  const evidenceReference = text(body?.evidenceReference) || null;
+
+  const allowedStatuses = new Set(['open', 'resolved', 'accepted', 'ignored']);
+  if (!issueKey || !entityType || !issueType || !allowedStatuses.has(status)) {
+    return NextResponse.json({ error: 'Revisión inválida.' }, { status: 400 });
+  }
+  if (status !== 'open' && !resolutionNote) {
+    return NextResponse.json({ error: 'Debes registrar el fundamento de la decisión.' }, { status: 400 });
+  }
+
+  const now = new Date().toISOString();
+  const payload = {
+    organization_id: context.organizationId,
+    issue_key: issueKey,
+    entity_type: entityType,
+    entity_id: entityId,
+    issue_type: issueType,
+    field_name: fieldName,
+    status,
+    resolution_note: resolutionNote || null,
+    evidence_reference: evidenceReference,
+    reviewed_by: status === 'open' ? null : access.user.id,
+    reviewed_at: status === 'open' ? null : now,
+    updated_at: now,
+  };
+
+  const result = await context.supabase
+    .from('data_reconciliation_reviews')
+    .upsert(payload, { onConflict: 'organization_id,issue_key' })
+    .select('id,issue_key,status,resolution_note,evidence_reference,reviewed_by,reviewed_at,updated_at')
+    .single();
+
+  if (result.error) {
+    console.error('[data-quality/reconciliation PATCH]', result.error);
+    return NextResponse.json({ error: 'No se pudo guardar la revisión.' }, { status: 500 });
+  }
+
+  return NextResponse.json({
+    review: result.data,
+    sourceModified: false,
+    message: 'Revisión registrada. El dato fuente no fue modificado.',
+  });
 }

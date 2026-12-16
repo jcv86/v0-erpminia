@@ -5,7 +5,8 @@ type CoreConversationDomain =
   | 'production'
   | 'finance'
   | 'documents'
-  | 'data_health';
+  | 'data_health'
+  | 'mine_role';
 
 type DbClient = any;
 
@@ -29,6 +30,8 @@ export type CoreConversationScope = {
 
 export type CoreSourceRef = {
   source?: string;
+  href?: string;
+  label?: string;
   tool?: string;
   mode?: 'read' | 'prepare_only' | string;
 };

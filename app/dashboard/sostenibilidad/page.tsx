@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import useSWR from 'swr';
-import { AlertTriangle, ArrowRight, FileCheck2, Leaf, ShieldCheck, Upload, Users } from 'lucide-react';
+import { ArrowRight, FileCheck2, Leaf, ShieldCheck, Upload, Users } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { PageHeader, PageHeaderActions, PageHeaderContent, PageHeaderDescription, PageHeaderEyebrow, PageHeaderTitle } from '@/components/ui/page-header';
 import { StatePanel } from '@/components/ui/state-panel';
@@ -76,59 +76,44 @@ export default function SostenibilidadDashboard() {
 
   const trend = overview?.trend === 'mejorando' ? 'Mejorando' : overview?.trend === 'empeorando' ? 'Empeorando' : overview ? 'Estable' : 'Sin fuente';
   const metrics = [
-    { label: 'Cumplimiento', value: overview ? `${overview.compliance_score.toLocaleString('es-CL', { maximumFractionDigits: 1 })}%` : '—', detail: trend },
     { label: 'NC abiertas', value: overview ? overview.open_ncs.toLocaleString('es-CL') : '—', detail: overview ? `${overview.total_ncs} registradas` : 'Sin resumen disponible' },
     { label: 'Acciones vencidas', value: overview ? overview.overdue_cas.toLocaleString('es-CL') : '—', detail: 'Sólo acciones con vencimiento acreditado' },
-    { label: 'Inspecciones internas', value: value(internalInspectionCount), detail: 'Fuente específica' },
-    { label: 'Inspecciones externas', value: value(externalInspectionCount), detail: 'Fuente específica' },
-    { label: 'Documentos HSE', value: value(docCount), detail: 'Biblioteca HSE' },
+    { label: 'Cumplimiento', value: overview ? `${overview.compliance_score.toLocaleString('es-CL', { maximumFractionDigits: 1 })}%` : '—', detail: trend },
   ];
 
+  // Cuatro pilares originales de Sostenibilidad (estructura canónica anterior al dashboard).
   const areas: AreaCard[] = [
     {
-      title: 'HSE / Prevención',
-      description: 'Documentos, capacitación y EPP permanecen como fuentes distintas.',
+      title: 'HSE / Prevención de Riesgos',
+      description: 'Documentos, capacitación, EPP, inspecciones, no conformidades y acciones correctivas.',
       href: '/dashboard/sostenibilidad/prevencion-riesgos',
       icon: ShieldCheck,
       facts: [
         { label: 'Documentos', value: docCount },
-        { label: 'Capacitaciones', value: capCount },
-        { label: 'EPP', value: eppCount },
-      ],
-    },
-    {
-      title: 'Inspecciones',
-      description: 'Internas y externas se cuentan por separado; una no sustituye a la otra.',
-      href: '/dashboard/sostenibilidad/prevencion-riesgos/inspecciones',
-      icon: FileCheck2,
-      facts: [
-        { label: 'Internas', value: internalInspectionCount },
-        { label: 'Externas', value: externalInspectionCount },
-      ],
-    },
-    {
-      title: 'No conformidades',
-      description: 'Registro y acciones correctivas sin convertir un porcentaje en un conteo.',
-      href: '/dashboard/sostenibilidad/no-conformidades',
-      icon: AlertTriangle,
-      facts: [
-        { label: 'Registros', value: ncCount },
-        { label: 'Acciones correctivas', value: correctiveActionCount },
+        { label: 'Inspecciones internas', value: internalInspectionCount },
+        { label: 'No conformidades', value: ncCount },
       ],
     },
     {
       title: 'Medio Ambiente',
-      description: 'Sólo se muestra el total del registro ambiental disponible; no se inventan subtotales de permisos o monitoreos.',
+      description: 'Monitoreos, permisos y planes de acción; no se inventan subtotales de permisos o monitoreos.',
       href: '/dashboard/sostenibilidad/medio-ambiente',
       icon: Leaf,
       facts: [{ label: 'Registros ambientales', value: environmentCount }],
     },
     {
       title: 'Comunidades',
-      description: 'El total de la fuente no se reutiliza como partes interesadas, compromisos y licencia social.',
+      description: 'Partes interesadas, compromisos y licencia social; el total de la fuente no se reutiliza como partes interesadas, compromisos y licencia social.',
       href: '/dashboard/sostenibilidad/comunidades',
       icon: Users,
       facts: [{ label: 'Registros de comunidades', value: communityCount }],
+    },
+    {
+      title: 'Proyectos de Sostenibilidad',
+      description: 'Iniciativas, presupuesto y seguimiento de retorno.',
+      href: '/dashboard/sostenibilidad/reportes',
+      icon: FileCheck2,
+      facts: [{ label: 'Ver seguimiento', value: null }],
     },
   ];
 
@@ -136,9 +121,9 @@ export default function SostenibilidadDashboard() {
     <div className="space-y-6">
       <PageHeader>
         <PageHeaderContent>
-          <PageHeaderEyebrow>Sostenibilidad · HSE</PageHeaderEyebrow>
+          <PageHeaderEyebrow>HSE · Sostenibilidad</PageHeaderEyebrow>
           <PageHeaderTitle>Sostenibilidad</PageHeaderTitle>
-          <PageHeaderDescription>Estado y trabajo operativo desde fuentes específicas. Si una fuente no está disponible, MOTIL muestra “—”; no la reemplaza por cero ni reutiliza el conteo de otro módulo.</PageHeaderDescription>
+          <PageHeaderDescription>Conoce la normativa, revisa si aplica a La Patagua y gestiona sólo las obligaciones confirmadas. Una obligación sin evaluar no es incumplimiento. “—” significa que la fuente no respondió.</PageHeaderDescription>
         </PageHeaderContent>
         <PageHeaderActions>
           <Button asChild variant="outline"><Link href="/dashboard/sostenibilidad/prevencion-riesgos/inspecciones/importar"><Upload className="h-4 w-4"/>Importar inspecciones</Link></Button>
@@ -147,12 +132,22 @@ export default function SostenibilidadDashboard() {
 
       {overviewError ? <StatePanel tone="warning" title="Resumen HSE no disponible" description="Las demás fuentes siguen visibles por separado. No se muestran ceros de reemplazo para cumplimiento, no conformidades o acciones vencidas." actions={<Button variant="outline" onClick={() => void refreshOverview()}>Reintentar</Button>} className="min-h-0 py-5"/> : null}
 
-      <section aria-label="Estado de Sostenibilidad" className="grid gap-px overflow-hidden rounded-lg border bg-border sm:grid-cols-2 xl:grid-cols-6">
-        {metrics.map((metric) => <div key={metric.label} className="bg-card px-4 py-4"><p className="text-xs text-muted-foreground">{metric.label}</p><p className="mt-1 text-2xl font-semibold tracking-tight">{overviewLoading && ['Cumplimiento','NC abiertas','Acciones vencidas'].includes(metric.label) ? '—' : metric.value}</p><p className="mt-1 text-xs text-muted-foreground">{metric.detail}</p></div>)}
+      <section aria-label="Pendientes HSE" className="rounded-lg border bg-card p-4">
+        <div className="mb-3"><h2 className="text-base font-semibold">Qué requiere atención</h2><p className="text-sm text-muted-foreground">Accesos directos a los registros de la faena. Sin inferir incidentes ni cumplimiento a partir de fuentes vacías.</p></div>
+        <div className="grid gap-2 sm:grid-cols-2">
+          <Link href="/dashboard/sostenibilidad/no-conformidades" className="flex items-center justify-between rounded-md border p-3 text-sm hover:bg-muted/30"><span>No conformidades abiertas</span><strong className="tabular-nums">{overview ? value(overview.open_ncs) : 'Sin dato'}</strong></Link>
+          <Link href="/dashboard/sostenibilidad/no-conformidades" className="flex items-center justify-between rounded-md border p-3 text-sm hover:bg-muted/30"><span>Acciones correctivas vencidas</span><strong className="tabular-nums">{overview ? value(overview.overdue_cas) : 'Sin dato'}</strong></Link>
+          <Link href="/dashboard/sostenibilidad/prevencion-riesgos/inspecciones" className="flex items-center justify-between rounded-md border p-3 text-sm hover:bg-muted/30"><span>Consultar inspecciones</span><ArrowRight className="size-4 text-muted-foreground"/></Link>
+          <Link href="/dashboard/legal" className="flex items-center justify-between rounded-md border p-3 text-sm hover:bg-muted/30"><span>Escalar a Legal cuando corresponda</span><ArrowRight className="size-4 text-muted-foreground"/></Link>
+        </div>
+      </section>
+
+      <section aria-label="Estado de Sostenibilidad" className="grid gap-px overflow-hidden rounded-lg border bg-border sm:grid-cols-3">
+        {metrics.map((metric) => <div key={metric.label} className="bg-card px-4 py-4"><p className="text-xs text-muted-foreground">{metric.label}</p><p className="mt-1 text-2xl font-semibold tracking-tight">{overviewLoading ? '—' : metric.value}</p><p className="mt-1 text-xs text-muted-foreground">{metric.detail}</p></div>)}
       </section>
 
       <section className="space-y-3" aria-labelledby="sustainability-areas">
-        <div><h2 id="sustainability-areas" className="text-lg font-semibold tracking-tight">Áreas y evidencia disponible</h2><p className="text-sm text-muted-foreground">Cada cifra pertenece a su propia fuente. Un cero es un cero real; “—” significa que la fuente no respondió.</p></div>
+        <div><h2 id="sustainability-areas" className="text-lg font-semibold tracking-tight">Áreas</h2><p className="text-sm text-muted-foreground">Cada cifra conserva su fuente. Cero es un dato real; “—” es falta de respuesta.</p></div>
         <div className="grid gap-px overflow-hidden rounded-lg border bg-border lg:grid-cols-2">
           {areas.map((area) => {
             const Icon = area.icon;
@@ -161,17 +156,22 @@ export default function SostenibilidadDashboard() {
         </div>
       </section>
 
-      <section className="space-y-3 border-t pt-5">
-        <div><h2 className="text-lg font-semibold tracking-tight">Accesos operativos</h2><p className="text-sm text-muted-foreground">Carga o revisa el dominio correspondiente; las importaciones no se presentan como KPI.</p></div>
-        <div className="flex flex-wrap gap-2">
-          <Button asChild variant="outline"><Link href="/dashboard/sostenibilidad/prevencion-riesgos/capacitaciones">Capacitaciones</Link></Button>
-          <Button asChild variant="outline"><Link href="/dashboard/sostenibilidad/prevencion-riesgos/epp">EPP</Link></Button>
-          <Button asChild variant="outline"><Link href="/dashboard/sostenibilidad/prevencion-riesgos/inspecciones-externas">Inspecciones externas</Link></Button>
-          <Button asChild variant="outline"><Link href="/dashboard/sostenibilidad/medio-ambiente">Medio ambiente</Link></Button>
-          <Button asChild variant="outline"><Link href="/dashboard/sostenibilidad/comunidades">Comunidades</Link></Button>
-          <Button asChild variant="outline"><Link href="/dashboard/sostenibilidad/reportes">Reportes</Link></Button>
+      <details className="rounded-lg border bg-card">
+        <summary className="cursor-pointer px-4 py-3 text-sm font-medium">
+          Más herramientas
+          <span className="mt-1 block text-xs font-normal text-muted-foreground">Capacitaciones, EPP, inspecciones externas y reportes.</span>
+        </summary>
+        <div className="grid gap-px border-t bg-border sm:grid-cols-2 lg:grid-cols-3">
+          {[
+            ['/dashboard/sostenibilidad/prevencion-riesgos/capacitaciones','Capacitaciones'],
+            ['/dashboard/sostenibilidad/prevencion-riesgos/epp','EPP'],
+            ['/dashboard/sostenibilidad/prevencion-riesgos/inspecciones-externas','Inspecciones externas'],
+            ['/dashboard/sostenibilidad/medio-ambiente','Medio ambiente'],
+            ['/dashboard/sostenibilidad/comunidades','Comunidades'],
+            ['/dashboard/sostenibilidad/reportes','Reportes'],
+          ].map(([href,label]) => <Link key={href} href={href} className="bg-card px-4 py-3 text-sm font-medium hover:bg-muted/30">{label}<ArrowRight className="ml-2 inline h-3.5 w-3.5 text-muted-foreground"/></Link>)}
         </div>
-      </section>
+      </details>
     </div>
   );
 }

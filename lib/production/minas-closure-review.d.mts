@@ -1,0 +1,10 @@
+import type {MiningPlanningRole} from '@/lib/dashboard/mining-planning-home.mjs';
+export type ClosureCaseKind='opening_adjustment'|'difference'|'missing_evidence';
+export type ClosureReviewState='pending'|'submitted'|'returned'|'acknowledged';
+export type ClosureReviewAction='submit'|'return'|'acknowledge';
+export type ClosureReviewEvent={id:string;closure_date:string;case_kind:ClosureCaseKind;state:Exclude<ClosureReviewState,'pending'>;actor_name:string;note:string;evidence_reference:string;created_at:string;source_revision:string};
+export type ClosureReview={available:boolean;role:MiningPlanningRole;canWrite:boolean;kind:ClosureCaseKind|null;state:ClosureReviewState|null;revision:string|null;latest:ClosureReviewEvent|null;history:ClosureReviewEvent[]};
+export type ClosureDay={needsReview:boolean;status:string;adjustment:number|null};
+export function closureCaseKind(day?:ClosureDay|null):ClosureCaseKind|null;
+export function closureReviewActions(role:MiningPlanningRole,canWrite:boolean,kind:ClosureCaseKind|null,state:ClosureReviewState|null):ClosureReviewAction[];
+export function closureWorkflow(day:ClosureDay,current?:ClosureReviewEvent|null):{kind:ClosureCaseKind|null;state:ClosureReviewState|null;workflowPending:boolean};

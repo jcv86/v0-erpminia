@@ -25,8 +25,14 @@ export default function ReportesPage() {
       const payload = await response.json().catch(() => null);
       if (!response.ok || !payload) throw new Error('No fue posible cargar el resumen documental');
 
-      const pending = Number(payload.pending || 0);
-      const total = Number(payload.totalDocuments || 0);
+      // DocumentService.getDashboardStats returns { total, pending, approved, expired }.
+      // Missing or invalid counts must not be presented as real zeroes.
+      const validCount = (value: unknown) => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+      if (!validCount(payload.total) || !validCount(payload.pending)) {
+        throw new Error('Resumen documental sin conteos válidos');
+      }
+      const pending = payload.pending as number;
+      const total = payload.total as number;
       setSummary({
         total,
         pending,
@@ -53,9 +59,9 @@ export default function ReportesPage() {
           Gestión transversal · Análisis y exportación
         </p>
         <div>
-          <h1 className="text-3xl font-semibold tracking-tight">Reportes y análisis</h1>
+          <h1 className="text-3xl font-semibold tracking-tight">Reportes</h1>
           <p className="mt-2 max-w-3xl text-sm text-muted-foreground md:text-base">
-            Genera exportaciones operacionales desde las fuentes disponibles y revisa el estado documental antes de descargar.
+            Exporta información operacional y revisa pendientes documentales antes de descargar.
           </p>
         </div>
       </header>
@@ -80,12 +86,12 @@ export default function ReportesPage() {
           <CardHeader className="pb-2">
             <CardTitle className="flex items-center gap-2 text-sm font-medium">
               <FileText className="h-4 w-4 text-primary" />
-              Documentos disponibles
+              Documentos
             </CardTitle>
           </CardHeader>
           <CardContent>
             <div className="text-3xl font-semibold">{summaryValue('total')}</div>
-            <p className="mt-1 text-xs text-muted-foreground">Fuente documental conectada</p>
+            <p className="mt-1 text-xs text-muted-foreground">Disponibles para reporte</p>
           </CardContent>
         </Card>
 
@@ -95,7 +101,7 @@ export default function ReportesPage() {
           </CardHeader>
           <CardContent>
             <div className="text-3xl font-semibold text-primary">{summaryValue('pending')}</div>
-            <p className="mt-1 text-xs text-muted-foreground">Revisiones antes de exportar</p>
+            <p className="mt-1 text-xs text-muted-foreground">Requieren revisión</p>
           </CardContent>
         </Card>
 
@@ -103,12 +109,12 @@ export default function ReportesPage() {
           <CardHeader className="pb-2">
             <CardTitle className="flex items-center gap-2 text-sm font-medium">
               <ShieldCheck className="h-4 w-4 text-secondary" />
-              Estado de la fuente
+              Fuente
             </CardTitle>
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-semibold">{isLoading ? 'Sincronizando' : summary?.status || 'No disponible'}</div>
-            <p className="mt-1 text-xs text-muted-foreground">Calculado sólo cuando el resumen documental responde</p>
+            <p className="mt-1 text-xs text-muted-foreground">Estado del resumen documental</p>
           </CardContent>
         </Card>
       </div>

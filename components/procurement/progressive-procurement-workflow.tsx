@@ -148,7 +148,7 @@ export function ProgressiveProcurementWorkflow() {
 
   const receive = async () => {
     if (!receiveOrder) return;
-    const lines = orderLines.filter((line) => line.purchase_order_id === receiveOrder.id).map((line) => ({ purchase_order_line_id: line.id, quantity_received: Number(receiptQuantities[line.id] || 0), quantity_accepted: Number(receiptQuantities[line.id] || 0), quantity_rejected: 0 })).filter((line) => line.quantity_received > 0);
+    const lines = orderLines.filter((line) => line.purchase_order_id === receiveOrder.id).map((line) => ({ purchase_order_line_id: line.id, quantity_received: (receiptQuantities[line.id] || '').trim(), quantity_accepted: (receiptQuantities[line.id] || '').trim(), quantity_rejected: 0 })).filter((line) => line.quantity_received !== '' && Number(line.quantity_received) !== 0);
     if (!lines.length) return setActionError('Ingresa al menos una cantidad recibida.');
     const ok = await execute({ action: 'receive_purchase_order', purchaseOrderId: receiveOrder.id, lines });
     if (ok) { setReceiveOrder(null); setReceiptQuantities({}); }
@@ -159,7 +159,7 @@ export function ProgressiveProcurementWorkflow() {
   const openReceive = (order: PurchaseOrder) => {
     setReceiveOrder(order);
     const quantities: Record<number, string> = {};
-    orderLines.filter((line) => line.purchase_order_id === order.id).forEach((line) => { quantities[line.id] = String(Math.max(0, Number(line.quantity || 0) - Number(line.quantity_received || 0))); });
+    orderLines.filter((line) => line.purchase_order_id === order.id).forEach((line) => { quantities[line.id] = String(Number(Math.max(0, Number(line.quantity || 0) - Number(line.quantity_received || 0)).toFixed(6))); });
     setReceiptQuantities(quantities);
   };
 
@@ -259,7 +259,7 @@ export function ProgressiveProcurementWorkflow() {
 
       <Dialog open={Boolean(receiveOrder)} onOpenChange={(open) => !open && setReceiveOrder(null)}>
         <DialogContent className="max-w-2xl"><DialogHeader><DialogTitle>Registrar recepción</DialogTitle><DialogDescription>{receiveOrder?.order_number}: solo se incorporará a stock la cantidad aceptada.</DialogDescription></DialogHeader>
-          <div className="space-y-2">{orderLines.filter((line) => line.purchase_order_id === receiveOrder?.id).map((line) => { const remaining = Math.max(0, Number(line.quantity || 0) - Number(line.quantity_received || 0)); return <div key={line.id} className="grid gap-2 rounded-md border p-3 sm:grid-cols-[1fr_160px]"><div><p className="text-sm font-medium">{line.product_code} · {line.description}</p><p className="text-xs text-muted-foreground">Ordenado {line.quantity} · recibido {line.quantity_received || 0} · pendiente {remaining}</p></div><div><Label>Recibir ahora</Label><Input type="number" min="0" max={remaining} value={receiptQuantities[line.id] || ''} onChange={(e) => setReceiptQuantities({ ...receiptQuantities, [line.id]: e.target.value })} /></div></div>; })}</div>
+          <div className="space-y-2">{orderLines.filter((line) => line.purchase_order_id === receiveOrder?.id).map((line) => { const remaining = Math.max(0, Number(line.quantity || 0) - Number(line.quantity_received || 0)); return <div key={line.id} className="grid gap-2 rounded-md border p-3 sm:grid-cols-[1fr_160px]"><div><p className="text-sm font-medium">{line.product_code} · {line.description}</p><p className="text-xs text-muted-foreground">Ordenado {line.quantity} · recibido {line.quantity_received || 0} · pendiente {remaining}</p></div><div><Label>Recibir ahora</Label><Input type="number" inputMode="decimal" step="0.000001" min="0" max={remaining} value={receiptQuantities[line.id] || ''} onChange={(e) => setReceiptQuantities({ ...receiptQuantities, [line.id]: e.target.value })} /></div></div>; })}</div>
           <DialogFooter><Button variant="outline" onClick={() => setReceiveOrder(null)}>Cancelar</Button><Button onClick={receive} disabled={busy}>{busy ? 'Procesando...' : 'Confirmar recepción'}</Button></DialogFooter>
         </DialogContent>
       </Dialog>

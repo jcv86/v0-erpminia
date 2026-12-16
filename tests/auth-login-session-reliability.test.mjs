@@ -6,6 +6,7 @@ const proxy = await readFile(new URL('../proxy.ts', import.meta.url), 'utf8');
 const loginRoute = await readFile(new URL('../app/api/auth/login/route.ts', import.meta.url), 'utf8');
 const authLoginPage = await readFile(new URL('../app/auth/login/page.tsx', import.meta.url), 'utf8');
 const loginPage = await readFile(new URL('../components/auth/login-page.tsx', import.meta.url), 'utf8');
+const dict = await readFile(new URL('../lib/i18n/dictionaries.ts', import.meta.url), 'utf8');
 
 test('public login bypasses stale custom-session cleanup before auth verification', () => {
   const publicGuard = proxy.indexOf("pathname.startsWith('/api/') && isPublicApiRoute(pathname)");
@@ -36,7 +37,7 @@ test('stale legacy hashes can recover only through the linked Supabase Auth iden
   const legacyCheck = loginRoute.indexOf('bcrypt.compare(password, profile.password_hash)');
   const authFallback = loginRoute.indexOf('auth.signInWithPassword({ email, password })');
   const identityLookup = loginRoute.indexOf(".from('auth_profile_identity_links')");
-  const exactProfileCheck = loginRoute.indexOf('identityLink?.profile_id === profile.id');
+  const exactProfileCheck = loginRoute.indexOf('confirmedLink?.profile_id === profile.id');
 
   assert.ok(legacyCheck >= 0, 'expected legacy bcrypt verification');
   assert.ok(authFallback > legacyCheck, 'Supabase Auth should be a recovery path after legacy verification fails');
@@ -44,6 +45,19 @@ test('stale legacy hashes can recover only through the linked Supabase Auth iden
   assert.ok(exactProfileCheck > identityLookup, 'recovered identity must match the exact canonical profile');
   assert.match(loginRoute, /NEXT_PUBLIC_SUPABASE_ANON_KEY/);
   assert.doesNotMatch(loginRoute, /encrypted_password/);
+});
+
+test('inactive profiles cannot receive a new session or retain an existing one', async () => {
+  const authSession = await readFile(new URL('../lib/api/auth-session.ts', import.meta.url), 'utf8');
+
+  assert.match(loginRoute, /cargo_id, status/);
+  assert.match(loginRoute, /!profile \|\| profile\.status !== 'active'/);
+  assert.match(authSession, /full_name, first_name, last_name, status/);
+  assert.match(authSession, /if \(!profile\) \{\s*return \{ authUserId, active: false \};\s*\}/);
+  assert.match(authSession, /if \(profile\.status !== 'active'\)/);
+  assert.match(authSession, /identity\.active !== true \|\| !identity\.applicationUserId/);
+  assert.match(proxy, /isActiveCustomSessionProfile/);
+  assert.match(proxy, /customSession && !\(await isActiveCustomSessionProfile\(customSession\.user\.id\)\)/);
 });
 
 test('login confirms the authenticated session before redirecting', () => {
@@ -54,5 +68,5 @@ test('login confirms the authenticated session before redirecting', () => {
   assert.ok(loginRequest >= 0, 'expected login request');
   assert.ok(sessionCheck > loginRequest, 'session check must follow accepted credentials');
   assert.ok(redirect > sessionCheck, 'redirect must happen only after session verification');
-  assert.match(loginPage, /Las credenciales fueron aceptadas, pero la sesión no pudo establecerse/);
+  assert.match(dict, /Las credenciales fueron aceptadas, pero la sesión no pudo establecerse/);
 });

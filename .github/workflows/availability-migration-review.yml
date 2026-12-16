@@ -1,0 +1,67 @@
+name: MOTIL availability migration review
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/availability-migration-review.yml'
+      - 'scripts/availability-migration-review.mjs'
+      - 'tests/availability-migration-review.test.mjs'
+      - 'supabase/review/availability-identity-reconciliation-v1.sql'
+      - 'supabase/review/availability-preflight-data-api-v1.sql'
+  workflow_dispatch:
+    inputs:
+      stage:
+        description: Review, authorized read-only preflight or postcheck
+        type: choice
+        options: [review, preflight, postcheck]
+        default: review
+      version:
+        description: Reviewed migration version (14 digits, postcheck only)
+        type: string
+        required: false
+permissions:
+  contents: read
+concurrency:
+  group: motil-availability-migration-review
+  cancel-in-progress: false
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Validate fixed candidate and security gate
+        run: |
+          node --test tests/availability-migration-review.test.mjs
+          node scripts/availability-migration-review.mjs plan
+  administrative-review:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && (inputs.stage == 'preflight' || inputs.stage == 'postcheck')
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: motil-production-migrations
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Require recorded independent approval and exact administrator authorization
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MIGRATION_STAGE: ${{ inputs.stage }}
+          MIGRATION_VERSION: ${{ inputs.version }}
+          MOTIL_MIGRATION_AUTHORIZED_SHA: ${{ vars.MOTIL_MIGRATION_AUTHORIZED_SHA }}
+        run: node scripts/availability-migration-review.mjs authorize
+      - name: Revalidate approval and request a signed metadata-only Data API receipt
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MIGRATION_STAGE: ${{ inputs.stage }}
+          MIGRATION_VERSION: ${{ inputs.version }}
+          MOTIL_MIGRATION_AUTHORIZED_SHA: ${{ vars.MOTIL_MIGRATION_AUTHORIZED_SHA }}
+          MOTIL_MIGRATION_AUDIT_PUBLISHABLE_KEY: ${{ vars.MOTIL_MIGRATION_AUDIT_PUBLISHABLE_KEY }}
+          MOTIL_MIGRATION_AUDIT_SIGNING_KEY: ${{ secrets.MOTIL_MIGRATION_AUDIT_SIGNING_KEY }}
+        run: node scripts/availability-migration-review.mjs inspect

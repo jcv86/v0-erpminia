@@ -1,5 +1,5 @@
 {
-  "buildCommand": "npm run build",
+  "buildCommand": "pnpm build",
   "crons": [
     {
       "path": "/api/cron/maintenance-analytics-daily",
@@ -8,6 +8,62 @@
     {
       "path": "/api/cron/role-kpi-snapshots-daily",
       "schedule": "30 6 * * *"
+    },
+    {
+      "path": "/api/cron/whatsapp-daily",
+      "schedule": "30 9 * * *"
+    },
+    {
+      "path": "/api/cron/messages-push",
+      "schedule": "* * * * *"
+    },
+    {
+      "path": "/api/cron/whatsapp-history",
+      "schedule": "7,22,37,52 * * * *"
+    },
+    {
+      "path": "/api/cron/whatsapp-media",
+      "schedule": "1,6,11,16,21,26,31,36,41,46,51,56 * * * *"
+    },
+    {
+      "path": "/api/cron/whatsapp-vision",
+      "schedule": "* * * * *"
+    },
+    {
+      "path": "/api/cron/laudus-financial-masters-daily",
+      "schedule": "20 4 */2 * *"
+    },
+    {
+      "path": "/api/cron/laudus-core-daily",
+      "schedule": "20 5 * * *"
+    },
+    {
+      "path": "/api/cron/laudus-stock-daily",
+      "schedule": "10 */6 * * *"
+    },
+    {
+      "path": "/api/cron/laudus-suppliers-weekly",
+      "schedule": "20 6 * * 0"
+    },
+    {
+      "path": "/api/cron/laudus-warehouses-weekly",
+      "schedule": "50 6 * * 0"
+    },
+    {
+      "path": "/api/cron/laudus-accounting-backfill",
+      "schedule": "35 * * * *"
+    },
+    {
+      "path": "/api/cron/laudus-recovery",
+      "schedule": "50 * * * *"
+    },
+    {
+      "path": "/api/cron/patagua-reconcile",
+      "schedule": "0,15,30,45 * * * *"
+    },
+    {
+      "path": "/api/cron/weather-capture",
+      "schedule": "18 * * * *"
     }
   ]
 }
